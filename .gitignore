@@ -1,0 +1,23 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Data
+*.sqlite3
+*.sqlite3-*
+*.duckdb
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

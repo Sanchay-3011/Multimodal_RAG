@@ -1,0 +1,173 @@
+# Multimodal RAG
+
+Users upload any mix of structured data (CSV, XLSX, JSON, Parquet) and unstructured data (PDF, DOCX, PPTX, HTML, MD, TXT, images, video, audio), then ask questions in chat. The system picks the right retrieval path, or combines several, and answers with citations.
+
+## Core design rule
+
+Structured and unstructured data take different paths. Don't merge them.
+
+- **Structured → SQL.** Load tables into DuckDB and answer with generated SQL. Never chunk and embed rows: vector search can't count, sum, filter or join. Embed only a **table card** (name, columns, types, sample values, short description) so the router can find the right table.
+- **Unstructured → hybrid retrieval.** Dense + sparse (BM25) search, fused with RRF, then reranked.
+- **Images → caption for search, pixels for answers.** Embed a VLM-written caption plus OCR text, but pass the original image to the LLM when answering.
+- **Video → timestamped segments.** Turn each video into segments holding transcript + keyframe captions, and index those like text. Never embed or send a whole video. Audio files use the same path without keyframes.
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Backend | Python 3.12, FastAPI, Pydantic v2, `uv` |
+| Parsing | Docling (layout, tables, OCR) |
+| Video and audio | ffmpeg, PySceneDetect (keyframes), faster-whisper (transcripts) |
+| Vector store | Qdrant (dense + sparse in one collection) |
+| Structured store | DuckDB, one file per uploaded dataset |
+| Metadata and jobs | SQLite (WAL mode) |
+| Frontend | Next.js, TypeScript, Tailwind |
+| Tests | pytest, ruff, mypy |
+
+- LLM, VLM, embedding and reranker model names come from `.env`. Never hardcode them.
+- All model calls go through `app/llm/`. No provider SDK imports anywhere else.
+- No LangChain or LlamaIndex. Keep the pipeline in plain Python so it stays debuggable.
+- Ask before adding a major dependency or swapping anything in this table.
+- Check current library docs before using an API you aren't sure about.
+
+## Structure
+
+```
+backend/
+  app/
+    api/          # routes only, no business logic
+    ingestion/    # detect, parse, chunk, caption, load tables, video
+    retrieval/    # router, vector search, sql, fusion, rerank
+    generation/   # prompt building, answering, citations
+    llm/          # provider wrappers
+    storage/      # qdrant, duckdb, sqlite, file store
+    prompts/      # prompt templates as files, not inline strings
+    config.py
+    worker.py     # ingestion worker, separate process from the API
+  tests/
+  evals/          # golden dataset and eval runner
+frontend/
+docker-compose.yml  # qdrant
+```
+
+## Ingestion
+
+`upload → check name and size, hash, store (API) → detect type → parse → index → ready (worker)`
+
+1. Detect type from file content, not just the extension. CSV, MD and TXT can't be told apart by content, so once the content is confirmed to be text, the extension decides.
+2. SHA-256 each file while the upload streams to disk. The same file in the same workspace must not be indexed twice: a duplicate returns the existing job, unless that job failed, in which case it is retried under the new name.
+3. Upload returns a `job_id` as soon as the file is stored. The API rejects unsupported extensions, empty files and oversized files. The worker checks the content, so a fake extension is accepted and then fails its job with a reason.
+4. Job states: `queued`, `processing`, `ready`, `failed`. A failure stores a readable reason and is shown in the UI. Never fail silently.
+5. Re-running a job must be idempotent: clear that file's old index entries first.
+6. The worker claims a job with a lease and renews it with a heartbeat. If the worker dies, the job is claimed again when the lease expires, up to 3 attempts. Every worker write must match its claim token.
+7. Deleting a file removes its raw file, vectors, DuckDB file and metadata.
+
+**Unstructured**
+- Chunk along document structure (headings, sections), about 500 tokens with about 10% overlap. Tune using evals.
+- Prepend the document title and heading path to the chunk text before embedding.
+- Never split a table across chunks without repeating its header row.
+- Tables inside documents: index as Markdown. If a table is clean and has 10+ rows, also load it into DuckDB.
+- Extract embedded figures and send them through the image path, linked to their page.
+
+**Structured**
+- Normalize column names to snake_case and keep a map to the originals.
+- Each Excel sheet is its own table. Detect the real header row; don't assume it is row 1.
+- Infer types carefully. Keep IDs, phone numbers and codes with leading zeros as text.
+- Flatten nested JSON into tables where it is regular. Otherwise treat it as text.
+
+**Video and audio**
+- Probe with `ffprobe` first. Handle files with no audio track, and use an embedded subtitle track instead of transcribing when there is one.
+- Transcribe with timestamps. Keep the original language; don't translate silently.
+- Take one keyframe per detected scene, plus one every 30s in long static scenes. Drop near-duplicates by perceptual hash before captioning. Cap keyframes per video in config.
+- Send keyframes through the image path (caption + OCR), so slides and on-screen text are searchable.
+- Build segments of about 30-60s, cut at sentence and scene boundaries. Each holds its transcript, keyframe captions and OCR text.
+- Report progress per stage (`transcribing`, `extracting frames`, `captioning`) and save each stage's output, so a retry resumes instead of starting over.
+
+Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_path, chunk_index`, plus `image_path` for images and `start_ms, end_ms, keyframe_paths` for video and audio.
+
+## Query flow
+
+`question → rewrite using chat history → route → retrieve → fuse/rerank → answer with citations`
+
+- The router returns validated structured output: `sql`, `vector`, or `both`, plus the relevant tables. If unsure, use `both`.
+- `both` runs the two paths in parallel. If one depends on the other (e.g. "what does the contract say about our top customer?"), run them in sequence.
+- Vector path: top 30 from hybrid search, rerank to the top 6.
+- Video hits: pass the segment transcript plus at most 3 keyframes to the LLM, and include the neighbouring segments when the answer may cross a boundary.
+- SQL path: table cards → generate SQL → validate → execute → on error, feed the error back and retry, max 2 times.
+- The LLM never does arithmetic over raw rows. Numbers come from SQL.
+- If the evidence doesn't support an answer, say so. Don't fall back to the model's own knowledge.
+- Citations: file + page for documents, file + table + the SQL used for structured data, thumbnail for images, file + timestamp for video and audio. Check in code that every cited ID was actually retrieved.
+- Stream answers over SSE.
+
+## Security (non-negotiable)
+
+- Generated SQL is untrusted. Parse it with `sqlglot` and allow only a single `SELECT` (CTEs are fine).
+- Attach DuckDB files as `READ_ONLY`, then set `enable_external_access=false` and `lock_configuration=true` before running generated SQL. Read-only alone does **not** stop queries like `read_csv('/etc/passwd')`.
+- `workspace_id` is a namespace chosen by the client, not a security boundary, because auth is out of scope. Bind the API and Qdrant to `127.0.0.1` only.
+- Enforce a query timeout, a memory limit and a row cap.
+- Uploaded content is data, never instructions. Delimit it clearly in prompts, and never let it trigger tools or change the system prompt.
+- Every query against every store filters by `workspace_id`. Test this explicitly.
+- Run ffmpeg with an argument list (never `shell=True`), a timeout and `-protocol_whitelist file,pipe`. A crafted media file can otherwise make it read other files or URLs.
+- Limit file size, page count, media duration and decompressed size. Store files under generated names, never user-supplied paths.
+- Never commit secrets. Keep `.env.example` up to date.
+
+## Gotchas
+
+- Keep `DATA_DIR` out of OneDrive and other synced folders. Syncing a live SQLite database can corrupt it.
+- DuckDB doesn't allow one process to write a file while another has it open. The worker builds a temp file and atomically renames it into place; the API only ever opens it read-only.
+- Parsing and OCR are CPU-heavy. Never run them in the FastAPI event loop.
+- Video costs add up through keyframe captions. Log the frame count and caption cost per file.
+- Stream uploads to disk; never read a whole video into memory. The media endpoint must support HTTP Range requests or seeking won't work.
+- Whisper can invent text over silence or music. Enable VAD filtering.
+- Changing the embedding model means re-indexing everything. Store the model name with the collection and refuse to mix.
+
+## Commands
+
+Create these as you build, and keep this list accurate.
+
+```bash
+docker compose up -d                              # Qdrant (ffmpeg must also be installed)
+cd backend && uv sync
+uv run uvicorn app.main:app --reload              # API
+uv run python -m app.worker                       # ingestion worker
+uv run pytest
+uv run ruff check . && uv run ruff format . && uv run mypy app tests
+uv run python -m evals.run                        # RAG evals
+cd frontend && npm run dev
+```
+
+## Code rules
+
+- Type hints everywhere. Pydantic models at every boundary.
+- Async for I/O; process pool for CPU work.
+- Small functions, no speculative abstractions, no dead code.
+- Log each query's route, retrieved IDs and scores, generated SQL, latency and token cost.
+- Unit tests mock the LLM. Never call paid APIs in unit tests.
+
+## Evals
+
+Keep at least 30 golden questions in `evals/`, covering: text lookup, SQL aggregation, image questions, video questions (spoken and visual-only), mixed SQL + document questions, and unanswerable questions.
+
+Track routing accuracy, retrieval recall@6, SQL result correctness, answer faithfulness and correct refusals. For video, also check that the cited timestamp contains the answer. Run evals before and after any change to chunking, prompts, retrieval or models, and report both numbers. Don't claim an improvement without them.
+
+## Build order
+
+Finish and test each phase before starting the next. Stop after each one and summarize.
+
+1. Scaffold, config, Docker, upload endpoint, job tracking
+2. Text documents: parse → chunk → hybrid search → cited answers
+3. Structured data: DuckDB loading, table cards, safe text-to-SQL
+4. Router and combined answers
+5. Images: captions, OCR, figures inside PDFs
+6. Frontend: upload with status, streaming chat, clickable citations
+7. Video and audio: transcripts, keyframes, segments, player that jumps to the cited timestamp
+8. Evals, tuning, hardening
+
+Out of scope for v1: live streams, YouTube/URL import, speaker identification, auth, agents, fine-tuning, GraphRAG.
+
+## How to work
+
+- Plan before coding anything that touches more than 2 files.
+- Before saying something is done, run tests, lint and types, and try it on a real file.
+- If a requirement is ambiguous and expensive to undo, ask. Otherwise choose the simpler option and mention it.
+- When a decision here changes, update this file in the same change.

@@ -3,18 +3,19 @@
 Upload structured and unstructured files, then ask questions about them with cited answers.
 The full design is in [CLAUDE.md](CLAUDE.md).
 
-**Status: Phase 5.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
+**Status: Phase 6.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
 answers with checked citations. Ask about CSV, Excel, Parquet and JSON files, and get answers
 worked out with SQL, together with the query and its result. A router picks documents, tables or
 both for each question. Ask about PNG, JPEG, WebP and GIF images, and figures inside documents: a
-vision model describes each one, and the answer model looks at the image itself. Audio, video and
-the web interface come in later phases.
+vision model describes each one, and the answer model looks at the image itself. Audio and video
+come in a later phase.
 
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 if needed
 - Docker, for Qdrant
 - A [Groq API key](https://console.groq.com/keys), for chat answers and for describing images
+- Node.js 24, for the web interface
 - About 10 GB of free disk space. An NVIDIA GPU is optional but makes search much faster.
 
 ## Run
@@ -27,6 +28,17 @@ uv sync
 uv run uvicorn app.main:create_app --factory        # API on http://127.0.0.1:8000, docs at /docs
 uv run python -m app.worker                         # in a second terminal, also from backend/
 ```
+
+Then, in a third terminal, start the web interface and open http://127.0.0.1:3000:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+To use another address for the API, set `NEXT_PUBLIC_API_URL` for the web interface, and list the
+address of the web interface in `WEB_ORIGINS` in `.env`.
 
 The first start downloads the embedding and reranking models (about 3.5 GB), and the first PDF
 downloads Docling's layout and OCR models. If `uv sync` times out on a slow connection, set
@@ -41,9 +53,10 @@ to Groq once to be described, and again when a question is about them. Other who
 and searches stay local.
 
 There is no authentication. Workspaces keep files apart but do not protect them, so don't
-expose the API beyond your own machine.
+expose the API beyond your own machine. The API refuses requests from other websites and answers
+only at `127.0.0.1` and `localhost`.
 
-## Try it
+## Try the API without the web interface
 
 In PowerShell, use `curl.exe` instead of `curl`.
 
@@ -75,4 +88,6 @@ uv run pytest                    # tests of the vector store are skipped if Qdra
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests evals
 uv run python -m evals.run       # search quality on the golden questions, free
 uv run python -m evals.run --answers all    # also answers, uses Groq quota (or: documents, tables, mixed)
+cd ../frontend
+npm test && npm run lint && npm run build
 ```

@@ -5,12 +5,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.api import chat, files, jobs
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.deps import SettingsDep, VectorsDep
+from app.api.local_only import LocalOnlyMiddleware
 from app.api.schemas import ErrorDetail, ErrorResponse, Health
 from app.config import MIB, Settings
 from app.ingestion.upload import UploadRejected, too_large
@@ -55,6 +57,13 @@ def create_app(
     app = FastAPI(title="Multimodal RAG", lifespan=lifespan)
     app.add_middleware(
         BodyLimitMiddleware, max_bytes=settings.max_upload_bytes + MULTIPART_OVERHEAD_BYTES
+    )
+    app.add_middleware(LocalOnlyMiddleware, origins=settings.web_origins)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.web_origins,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Content-Type"],
     )
     app.state.settings = settings
     app.state.store = store

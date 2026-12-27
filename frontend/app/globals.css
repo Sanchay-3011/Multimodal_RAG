@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f7f7f5, #171816);
+  --panel: light-dark(#ffffff, #1f211e);
+  --line: light-dark(#dfe0da, #363934);
+  --ink: light-dark(#1d1f1b, #ecede8);
+  --muted: light-dark(#62665d, #a2a79c);
+  --accent: light-dark(#1f6b4f, #7cc9a7);
+  --accent-soft: light-dark(#e3f0ea, #24392f);
+  --danger: light-dark(#a5301f, #f09a8b);
+  --warn: light-dark(#84560a, #e4b968);
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-warn: var(--warn);
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: system-ui, "Segoe UI", sans-serif;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.answer > * + * {
+  margin-top: 0.75rem;
+}
+
+.answer ul,
+.answer ol {
+  padding-left: 1.25rem;
+}
+
+.answer ul {
+  list-style: disc;
+}
+
+.answer ol {
+  list-style: decimal;
+}
+
+.answer table {
+  display: block;
+  overflow-x: auto;
+  font-size: 0.875rem;
+}
+
+.answer th,
+.answer td {
+  border: 1px solid var(--line);
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+}
+
+.answer code {
+  font-size: 0.875em;
+}
+
+.answer pre {
+  overflow-x: auto;
+}

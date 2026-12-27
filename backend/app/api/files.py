@@ -15,6 +15,9 @@ from app.storage.vectors import IndexUnavailable
 
 logger = logging.getLogger(__name__)
 
+# An uploaded HTML page would run its scripts with access to this API, so it is not here.
+INLINE_TYPES = {"pdf": "application/pdf"}
+
 router = APIRouter(prefix="/workspaces/{workspace_id}/files", tags=["files"])
 
 
@@ -57,6 +60,25 @@ def get_file(workspace_id: WorkspaceId, file_id: str, settings: SettingsDep) -> 
         if file is None:
             raise not_found("File")
         return FileOut.from_records(file, metadata.latest_job(conn, workspace_id, file_id))
+
+
+@router.get("/{file_id}/content", response_class=FileResponse)
+def get_content(
+    workspace_id: WorkspaceId, file_id: str, settings: SettingsDep, store: StoreDep
+) -> FileResponse:
+    """Serve the original file. Only types that can't run scripts open in the browser."""
+    with connect(settings.db_path) as conn:
+        file = metadata.get_file(conn, workspace_id, file_id)
+    if file is None or not store.raw_path(file_id).exists():
+        raise not_found("File")
+    inline = INLINE_TYPES.get(file.detected_type or "")
+    return FileResponse(
+        store.raw_path(file_id),
+        media_type=inline or "application/octet-stream",
+        filename=file.file_name,
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/{file_id}/images/{name}", response_class=FileResponse)

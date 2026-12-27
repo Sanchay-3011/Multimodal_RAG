@@ -23,7 +23,7 @@ Structured and unstructured data take different paths. Don't merge them.
 | Embeddings, reranker | Local with sentence-transformers and PyTorch: Qwen3-Embedding-0.6B, bge-reranker-v2-m3 |
 | Structured store | DuckDB, one file per uploaded dataset. `python-calamine` reads Excel, `sqlglot` checks generated SQL |
 | Metadata and jobs | SQLite (WAL mode) |
-| Frontend | Next.js, TypeScript, Tailwind |
+| Frontend | Next.js, TypeScript, Tailwind, react-markdown |
 | Tests | pytest, ruff, mypy |
 
 - LLM, VLM, embedding and reranker model names come from `.env`. Never hardcode them.
@@ -120,6 +120,9 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 - `workspace_id` is a namespace chosen by the client, not a security boundary, because auth is out of scope. Bind the API and Qdrant to `127.0.0.1` only.
 - Enforce a query timeout, a memory limit and a row cap.
 - Uploaded content is data, never instructions. Delimit it clearly in prompts, and never let it trigger tools or change the system prompt.
+- Any website open in the user's browser can send requests to 127.0.0.1. The API refuses unknown `Host` and `Origin` headers (`app/api/local_only.py`), and CORS allows only `WEB_ORIGINS`.
+- Serve original files with `nosniff`, and inline only for types that can't run scripts. HTML is always a download.
+- Answers can be steered by an uploaded file. The web interface draws their Markdown without images or links, which could leak data to another site.
 - Every query against every store filters by `workspace_id`. Test this explicitly.
 - Run ffmpeg with an argument list (never `shell=True`), a timeout and `-protocol_whitelist file,pipe`. A crafted media file can otherwise make it read other files or URLs.
 - Limit file size, page count, media duration and decompressed size. Store files under generated names, never user-supplied paths.
@@ -127,6 +130,7 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 
 ## Gotchas
 
+- In React effects, don't return the result of `scrollIntoView`: Chrome returns a promise, and React calls it as a cleanup and crashes. Unit tests don't show this, so open the page.
 - Keep `DATA_DIR` out of OneDrive and other synced folders. Syncing a live SQLite database can corrupt it.
 - DuckDB doesn't allow one process to write a file while another has it open. Windows also refuses to replace a file that is open. So each load writes a new file, `<file_id>.<claim_token>.duckdb`, and `files.tables_file` in SQLite names the current one. The API only ever opens it read-only.
 - Parsing and OCR are CPU-heavy. Never run them in the FastAPI event loop.
@@ -151,7 +155,8 @@ uv run ruff check . && uv run ruff format . && uv run mypy app tests evals
 uv run python -m evals.run                        # search evals, free
 uv run python -m evals.run --answers all          # also answers, uses Groq quota (or: documents, tables, mixed)
 uv run python -m evals.run --routes               # checks the router, uses only its quota
-cd frontend && npm run dev
+cd frontend && npm run dev                       # http://127.0.0.1:3000
+npm test && npm run lint && npm run build         # in frontend/
 ```
 
 ## Code rules

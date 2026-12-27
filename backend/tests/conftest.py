@@ -60,7 +60,7 @@ def build(vectors: FakeVectors, llm: FakeLlm) -> Build:
 
 @pytest.fixture
 def client(settings: Settings, build: Build) -> Iterator[TestClient]:
-    with TestClient(create_app(settings, build)) as test_client:
+    with TestClient(create_app(settings, build), base_url="http://127.0.0.1") as test_client:
         yield test_client
 
 

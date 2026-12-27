@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     vlm_model: str
     groq_api_key: SecretStr | None = None
 
+    # Addresses the web interface is opened at.
+    web_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
     qdrant_url: str = "http://127.0.0.1:6333"
     qdrant_collection: str = "chunks"
 

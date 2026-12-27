@@ -1,0 +1,148 @@
+import { decode, readEvents } from "./sse";
+import type { Turn } from "./history";
+
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+
+export type ApiProblem = { code: string; message: string };
+
+export type Column = { name: string; original: string; type: string; note: string | null };
+
+export type Table = {
+  name: string;
+  sheet: string | null;
+  page: number | null;
+  row_count: number;
+  columns: Column[];
+  skipped_rows: string[];
+};
+
+export type StoredFile = {
+  id: string;
+  file_name: string;
+  size_bytes: number;
+  detected_type: string | null;
+  page_count: number | null;
+  tables: Table[] | null;
+  notes: string[];
+  job: { state: "queued" | "processing" | "ready" | "failed"; error: ApiProblem | null };
+};
+
+export type PassageCitation = {
+  kind: "passage";
+  number: number;
+  file_id: string;
+  file_name: string;
+  page: number | null;
+  page_end: number | null;
+  heading_path: string[];
+  quote: string;
+  image: string | null;
+};
+
+export type QueryCitation = {
+  kind: "query";
+  number: number;
+  tables: {
+    file_id: string;
+    file_name: string;
+    sheet: string | null;
+    page: number | null;
+    table: string;
+  }[];
+  sql: string;
+  columns: string[];
+  rows: (string | number | boolean | null)[][];
+  truncated: boolean;
+};
+
+export type Citation = PassageCitation | QueryCitation;
+export type SourceKind = "auto" | "documents" | "tables";
+export type AnswerStatus = "answered" | "no_evidence" | "unsupported";
+
+export type ChatEvent =
+  | { event: "text"; data: { text: string } }
+  | { event: "citation"; data: Citation }
+  | { event: "done"; data: { status: AnswerStatus; route: string } }
+  | { event: "error"; data: ApiProblem & { retry_after: number | null } };
+
+const UNREACHABLE = "The server can't be reached. Is the API running?";
+
+const filesUrl = (workspace: string) => `${API_URL}/workspaces/${workspace}/files`;
+
+export const contentUrl = (workspace: string, fileId: string) =>
+  `${filesUrl(workspace)}/${fileId}/content`;
+
+export const imageUrl = (workspace: string, fileId: string, name: string) =>
+  `${filesUrl(workspace)}/${fileId}/images/${name}`;
+
+function messageFrom(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: ApiProblem };
+    return parsed.error?.message ?? "Something went wrong on the server.";
+  } catch {
+    return "Something went wrong on the server.";
+  }
+}
+
+async function request(url: string, init?: RequestInit): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new Error(UNREACHABLE);
+  }
+  if (!response.ok) throw new Error(messageFrom(await response.text()));
+  return response;
+}
+
+export async function listFiles(workspace: string): Promise<StoredFile[]> {
+  const response = await request(filesUrl(workspace), { cache: "no-store" });
+  return ((await response.json()) as { files: StoredFile[] }).files;
+}
+
+export async function deleteFile(workspace: string, fileId: string): Promise<void> {
+  await request(`${filesUrl(workspace)}/${fileId}`, { method: "DELETE" });
+}
+
+/** Upload one file. fetch() can't report upload progress, so this uses XMLHttpRequest. */
+export function uploadFile(
+  workspace: string,
+  file: File,
+  onProgress: (fraction: number) => void,
+): Promise<{ duplicate: boolean }> {
+  return new Promise((resolve, reject) => {
+    const body = new FormData();
+    body.append("file", file);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", filesUrl(workspace));
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total);
+    };
+    xhr.onerror = () => reject(new Error(UNREACHABLE));
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText));
+      else reject(new Error(messageFrom(xhr.responseText)));
+    };
+    xhr.send(body);
+  });
+}
+
+export async function* ask(
+  workspace: string,
+  question: string,
+  source: SourceKind,
+  history: Turn[],
+  signal: AbortSignal,
+): AsyncGenerator<ChatEvent> {
+  const response = await request(`${API_URL}/workspaces/${workspace}/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, source, history }),
+    signal,
+  });
+  if (!response.body) throw new Error("The server sent an empty answer.");
+  for await (const { event, data } of readEvents(decode(response.body))) {
+    yield { event, data: JSON.parse(data) } as ChatEvent;
+  }
+}

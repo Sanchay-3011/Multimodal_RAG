@@ -144,7 +144,9 @@ def test_database_failure_leaves_no_file_behind(
         raise sqlite3.OperationalError("disk full")
 
     monkeypatch.setattr(metadata, "insert_job", broken)
-    with TestClient(create_app(settings, build), raise_server_exceptions=False) as client:
+    with TestClient(
+        create_app(settings, build), raise_server_exceptions=False, base_url="http://127.0.0.1"
+    ) as client:
         assert error_code(client, "a.txt", b"x", 500) == "internal_error"
         assert client.get("/workspaces/ws1/files").json() == {"files": []}
     assert raw_files(settings) == incoming_files(settings) == []

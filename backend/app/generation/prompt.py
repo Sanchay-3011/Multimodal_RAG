@@ -1,7 +1,8 @@
 import json
 from collections.abc import Sequence
 
-from app.generation.evidence import Images
+from app.generation.evidence import Images, pictures
+from app.ingestion.segments import clock
 from app.llm.groq import Message
 from app.prompts import load_prompt
 from app.retrieval.tables import Table, TableAnswer, table_cards
@@ -106,10 +107,18 @@ def _with_images(content: str, images: Images | None) -> Message:
     return Message("user", content, tuple((images or {}).values()))
 
 
+def _time(item: Passage) -> dict[str, str]:
+    if item.start_ms is None or item.end_ms is None:
+        return {}
+    return {"time": f"{clock(item.start_ms)} to {clock(item.end_ms)}"}
+
+
 def _passage(item: Passage, images: Images | None = None) -> dict[str, object]:
-    attached = list(images or {})
+    order = list(images or {})
+    attached = [order.index(name) + 1 for name in pictures(item) if name in order]
     return {
-        **({"attached_image": attached.index(item.image) + 1} if item.image in attached else {}),
+        **({"attached_images": attached} if attached else {}),
+        **_time(item),
         "file": item.file_name,
         "section": " > ".join(item.heading_path),
         "text": item.text,

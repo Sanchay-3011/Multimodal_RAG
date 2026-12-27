@@ -16,7 +16,18 @@ from app.storage.vectors import IndexUnavailable
 logger = logging.getLogger(__name__)
 
 # An uploaded HTML page would run its scripts with access to this API, so it is not here.
-INLINE_TYPES = {"pdf": "application/pdf"}
+INLINE_TYPES = {
+    "pdf": "application/pdf",
+    "mp4": "video/mp4",
+    "mov": "video/mp4",  # the same container, and browsers refuse the QuickTime type
+    "mkv": "video/webm",  # likewise
+    "webm": "video/webm",
+    "mp3": "audio/mpeg",
+    "wav": "audio/wav",
+    "m4a": "audio/mp4",
+    "flac": "audio/flac",
+    "ogg": "audio/ogg",
+}
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/files", tags=["files"])
 
@@ -123,6 +134,7 @@ def delete_file(
         raise not_found("File")
     store.delete_raw(file_id)
     store.delete_derived(f"{file_id}.")
+    store.delete_work(file_id)
     try:
         # The worker may have finished indexing between the two deletes above.
         vectors.delete_file(workspace_id, file_id)

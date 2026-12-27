@@ -5,7 +5,14 @@ import { contentUrl, deleteFile, listFiles, uploadFile, type StoredFile } from "
 
 const POLL_MS = 2000;
 const ACCEPT =
-  ".pdf,.docx,.pptx,.html,.htm,.md,.txt,.csv,.xlsx,.json,.parquet,.png,.jpg,.jpeg,.webp,.gif";
+  ".pdf,.docx,.pptx,.html,.htm,.md,.txt,.csv,.xlsx,.json,.parquet,.png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.mkv,.webm,.mp3,.wav,.m4a,.flac,.ogg";
+
+const STAGES: Record<string, string> = {
+  transcribing: "Writing down what is said…",
+  "extracting frames": "Looking for new scenes…",
+  captioning: "Describing pictures…",
+  indexing: "Adding it to the search…",
+};
 
 type Upload = { key: string; name: string; fraction: number; error?: string; note?: string };
 
@@ -123,7 +130,7 @@ export function Files({ workspace }: { workspace: string }) {
       </ul>
       {files?.length === 0 && uploads.length === 0 && (
         <p className="text-sm text-muted">
-          No files yet. Add documents, spreadsheets or images to ask about them.
+          No files yet. Add documents, spreadsheets, images or recordings to ask about them.
         </p>
       )}
     </div>
@@ -183,7 +190,9 @@ function FileRow({
           </>
         )}
         {state === "queued" && "Waiting to be read"}
-        {state === "processing" && <span className="text-warn">Reading…</span>}
+        {state === "processing" && (
+          <span className="text-warn">{STAGES[file.job.stage ?? ""] ?? "Reading…"}</span>
+        )}
         {state === "failed" && (
           <span className="text-danger">{error?.message ?? "This file could not be read."}</span>
         )}

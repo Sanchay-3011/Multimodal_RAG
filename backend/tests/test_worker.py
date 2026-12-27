@@ -9,13 +9,17 @@ from fastapi.testclient import TestClient
 
 import app.worker
 from app.config import Settings
+from app.ingestion.images import IMAGE_TYPES
+from app.ingestion.media import MEDIA_TYPES
+from app.ingestion.parse import SEARCHABLE_TYPES
+from app.ingestion.tables import TABLE_TYPES
 from app.storage import metadata
 from app.storage.db import connect, transaction
 from app.storage.metadata import ClaimedJob
 from app.worker import Worker
 from tests.conftest import get_job, make_worker, raw_files, upload
 from tests.fakes import FakeVectors
-from tests.samples import PNG, WAV
+from tests.samples import PNG, VALID
 
 
 def claim(settings: Settings, max_attempts: int = 3) -> ClaimedJob | None:
@@ -218,13 +222,9 @@ def test_indexing_stores_chunks_and_counts(
     assert [p.text for p in vectors.files["ws1", body["file_id"]]] == ["one", "two"]
 
 
-def test_types_without_search_support_fail_clearly(client: TestClient, worker: Worker) -> None:
-    body = upload(client, "a.wav", WAV)
-    worker.run_once()
-    error = get_job(client, body["job_id"])["error"]
-    assert error["code"] == "not_supported_yet"
-    assert "WAV" in error["message"]
-    assert upload(client, "a.wav", WAV)["state"] == "queued"  # can be retried
+def test_every_accepted_type_can_be_read() -> None:
+    readable = SEARCHABLE_TYPES | TABLE_TYPES | IMAGE_TYPES | MEDIA_TYPES
+    assert {kind for _, _, kind in VALID} == readable
 
 
 def test_failure_removes_partial_chunks(
@@ -307,6 +307,7 @@ def test_version_1_database_is_upgraded_and_reindexed(
     body = upload(client, "a.txt", b"hello")
     worker.run_once()
     with connect(settings.db_path) as conn:  # back to how Phase 1 left it
+        conn.execute("ALTER TABLE jobs DROP COLUMN stage")
         conn.execute("DROP TABLE captions")
         conn.execute("ALTER TABLE files DROP COLUMN images_prefix")
         conn.execute("ALTER TABLE files DROP COLUMN notes")

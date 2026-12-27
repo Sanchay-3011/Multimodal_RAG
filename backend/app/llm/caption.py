@@ -51,7 +51,10 @@ class Captioner:
         ]
         for _ in range(MAX_WAITS):
             try:
-                text, _usage = await client.complete(self.model_name, messages)
+                text, usage = await client.complete(self.model_name, messages)
+                logger.info(
+                    "caption tokens_in=%d tokens_out=%d", usage.input_tokens, usage.output_tokens
+                )
                 return text.strip()
             except LlmError as exc:
                 if exc.code != "rate_limited" or (exc.retry_after or 0) > MAX_WAIT_SECONDS:

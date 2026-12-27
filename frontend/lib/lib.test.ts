@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { clock } from "./clock.ts";
 import { linkCitations, toHistory } from "./history.ts";
 import { decode, readEvents } from "./sse.ts";
 
@@ -46,4 +47,8 @@ test("history holds only recent questions that were answered", () => {
 
 test("citations become links, and other brackets stay", () => {
   assert.equal(linkCitations("Yes [1][12]. See [a] x[2](u)"), "Yes [1](#cite-1)[12](#cite-12). See [a] x[2](u)");
+});
+
+test("times are written like in the answers", () => {
+  assert.deepEqual([0, 65_999, 3_725_000].map(clock), ["0:00", "1:05", "1:02:05"]);
 });

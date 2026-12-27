@@ -20,6 +20,7 @@ class JobOut(BaseModel):
     id: str
     file_id: str
     state: JobState
+    stage: str | None
     error: ErrorDetail | None
     attempts: int
     created_at: int
@@ -37,6 +38,7 @@ class JobOut(BaseModel):
             id=job.id,
             file_id=job.file_id,
             state=job.state,
+            stage=job.stage,
             error=error,
             attempts=job.attempts,
             created_at=job.created_at,

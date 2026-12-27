@@ -5,8 +5,9 @@ from app.ingestion.captions import CaptionStore, image_chunks
 from app.ingestion.detect import ValidationFailed
 from app.ingestion.document import ParsedDocument
 from app.ingestion.images import IMAGE_TYPES
-from app.ingestion.parse import SEARCHABLE_TYPES, DocumentParser
-from app.ingestion.tables import TABLE_TYPES
+from app.ingestion.media import MEDIA_TYPES
+from app.ingestion.parse import DocumentParser
+from app.ingestion.recording import Progress, RecordingReader
 from app.llm.embeddings import Embedder
 from app.storage.metadata import ClaimedJob
 from app.storage.vectors import VectorStore
@@ -18,18 +19,19 @@ def index_file(
     kind: str,
     tables_path: Path,
     images_path: Path,
+    work_path: Path,
     parser: DocumentParser,
+    recordings: RecordingReader,
+    progress: Progress,
     captions: CaptionStore,
     embedder: Embedder,
     vectors: VectorStore,
 ) -> ParsedDocument:
     """Parse, embed and store one file. Safe to repeat: it replaces the file's old chunks."""
-    if kind not in SEARCHABLE_TYPES | TABLE_TYPES | IMAGE_TYPES:
-        raise ValidationFailed(
-            "not_supported_yet",
-            f"{kind.upper()} files can't be searched yet. Upload it again once they are supported.",
-        )
-    parsed = parser.parse(path, kind, job.file_name, tables_path, images_path)
+    if kind in MEDIA_TYPES:
+        parsed = recordings.read(path, kind, work_path, images_path, captions, progress)
+    else:
+        parsed = parser.parse(path, kind, job.file_name, tables_path, images_path)
     if parsed.images:
         parsed = _add_images(parsed, kind, images_path.parent, captions)
     embeddings = embedder.embed_documents(

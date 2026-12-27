@@ -13,6 +13,9 @@ from app.storage.vectors import Passage, SearchMode, VectorStore
 logger = logging.getLogger(__name__)
 
 
+RECORDINGS_WITH_NEIGHBOURS = 2
+
+
 class Searcher:
     def __init__(
         self,
@@ -62,6 +65,22 @@ class Searcher:
             (time.perf_counter() - started) * 1000,
         )
         return passages
+
+    def neighbours(self, workspace_id: str, passages: list[Passage]) -> list[Passage]:
+        """Read the pieces before and after the best recordings, as answers cross cuts."""
+        have = {(item.file_id, item.chunk_index) for item in passages}
+        recordings = [item for item in passages if item.modality in ("video", "audio")]
+        found: list[Passage] = []
+        for item in recordings[:RECORDINGS_WITH_NEIGHBOURS]:
+            near = [
+                index
+                for index in (item.chunk_index - 1, item.chunk_index + 1)
+                if index >= 0 and (item.file_id, index) not in have
+            ]
+            if near:
+                have |= {(item.file_id, index) for index in near}
+                found += self._vectors.get_chunks(workspace_id, item.file_id, near)
+        return found
 
     def _only_ready(self, workspace_id: str, found: list[Passage]) -> list[Passage]:
         """Skip files that are deleted or still being indexed. SQLite is the authority."""

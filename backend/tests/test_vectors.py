@@ -107,3 +107,9 @@ def test_tables_and_text_are_searched_apart(store: VectorStore) -> None:
     [found] = store.search("ws1", "orders", query, 10, modalities=("table",))
     assert (found.text, found.table_index) == ("Table orders", 0)
     assert store.search("ws2", "orders", query, 10, modalities=("table",)) == []
+
+
+def test_chunks_are_read_by_position_in_their_own_workspace(store: VectorStore) -> None:
+    file_id = add(store, "ws1", ["one", "two", "three"])
+    assert [p.text for p in store.get_chunks("ws1", file_id, [2, 0, 9])] == ["one", "three"]
+    assert store.get_chunks("ws2", file_id, [0]) == []

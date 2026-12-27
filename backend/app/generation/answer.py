@@ -180,9 +180,11 @@ class Answerer:
         return await asyncio.to_thread(self._tables.find, workspace_id, question)
 
     async def _search(self, workspace_id: str, question: str) -> list[Passage]:
-        return await asyncio.to_thread(
-            self._searcher.search, workspace_id, question, self._passages
-        )
+        def find() -> list[Passage]:
+            found = self._searcher.search(workspace_id, question, self._passages)
+            return found + self._searcher.neighbours(workspace_id, found)
+
+        return await asyncio.to_thread(find)
 
     async def _query(
         self,

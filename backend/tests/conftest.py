@@ -6,11 +6,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.ingestion.recording import RecordingReader
 from app.main import create_app
 from app.retrieval.search import Searcher
 from app.services import Services, create_answerer
 from app.worker import Worker
-from tests.fakes import FakeCaptioner, FakeEmbedder, FakeLlm, FakeParser, FakeReranker, FakeVectors
+from tests.fakes import (
+    FakeCaptioner,
+    FakeEmbedder,
+    FakeLlm,
+    FakeParser,
+    FakeRecordings,
+    FakeReranker,
+    FakeVectors,
+)
 
 
 @pytest.fixture
@@ -27,6 +36,7 @@ def settings(tmp_path: Path) -> Settings:
         llm_sql_model="sql-model",
         llm_router_model="router-model",
         vlm_model="vision-model",
+        whisper_model="speech-model",
         groq_api_key=None,
     )
 
@@ -72,9 +82,19 @@ def worker(settings: Settings, vectors: FakeVectors, captioner: FakeCaptioner) -
 
 
 def make_worker(
-    settings: Settings, vectors: FakeVectors, captioner: FakeCaptioner | None = None
+    settings: Settings,
+    vectors: FakeVectors,
+    captioner: FakeCaptioner | None = None,
+    recordings: RecordingReader | None = None,
 ) -> Worker:
-    return Worker(settings, FakeParser(), FakeEmbedder(), vectors, captioner or FakeCaptioner())
+    return Worker(
+        settings,
+        FakeParser(),
+        FakeEmbedder(),
+        vectors,
+        captioner or FakeCaptioner(),
+        recordings or FakeRecordings(),
+    )
 
 
 def upload(

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     llm_sql_model: str
     llm_router_model: str
     vlm_model: str
+    whisper_model: str
     groq_api_key: SecretStr | None = None
 
     # Addresses the web interface is opened at.
@@ -32,6 +33,11 @@ class Settings(BaseSettings):
 
     max_pages: int = Field(default=500, gt=0)
     max_figures: int = Field(default=10, ge=0)
+    ffmpeg_path: str = "ffmpeg"
+    ffprobe_path: str = "ffprobe"
+    max_media_minutes: int = Field(default=120, gt=0)
+    media_timeout_seconds: float = Field(default=1800.0, gt=0)
+    max_keyframes: int = Field(default=12, ge=0)
     parse_timeout_seconds: float = Field(default=900.0, gt=0)
     chunk_max_tokens: int = Field(default=512, gt=0)
     search_candidates: int = Field(default=30, gt=0)

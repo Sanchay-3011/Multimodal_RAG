@@ -11,9 +11,12 @@ from app.config import Settings
 from app.ingestion.captions import CaptionStore
 from app.ingestion.detect import ValidationFailed, validate_file
 from app.ingestion.index import index_file
+from app.ingestion.media import MediaTools
 from app.ingestion.parse import DocumentParser, ParserConfig
+from app.ingestion.recording import RecordingReader
 from app.llm.caption import Captioner
 from app.llm.embeddings import Embedder
+from app.llm.transcribe import Transcriber
 from app.services import create_vector_store
 from app.storage import metadata
 from app.storage.db import connect, init_db, transaction
@@ -32,12 +35,14 @@ class Worker:
         embedder: Embedder,
         vectors: VectorStore,
         captioner: Captioner,
+        recordings: RecordingReader,
     ) -> None:
         self._settings = settings
         self._parser = parser
         self._embedder = embedder
         self._vectors = vectors
         self._captioner = captioner
+        self._recordings = recordings
         self._store = FileStore(settings.data_dir)
         self._lease_ms = int(settings.worker_lease_seconds * 1000)
 
@@ -96,7 +101,10 @@ class Worker:
                 detected_type,
                 self._store.tables_path(_tables_file(job)),
                 self._store.images_path(_prefix(job)),
+                self._store.work_path(job.file_id),
                 self._parser,
+                self._recordings,
+                lambda stage: self._report(job, stage),
                 CaptionStore(self._settings.db_path, job, self._captioner),
                 self._embedder,
                 self._vectors,
@@ -129,10 +137,11 @@ class Worker:
                     len(parsed.chunks),
                     _tables_file(job) if parsed.tables else None,
                     parsed.tables,
-                    _prefix(job) if parsed.images else None,
+                    _prefix(job) if parsed.has_images else None,
                     parsed.notes,
                 )
             if owned:
+                self._store.delete_work(job.file_id)
                 logger.info(
                     "job ready job_id=%s file_id=%s type=%s pages=%s chunks=%d",
                     *_ids(job),
@@ -142,6 +151,11 @@ class Worker:
                 )
             else:
                 self._discard(job)
+
+    def _report(self, job: ClaimedJob, stage: str) -> None:
+        logger.info("job_id=%s stage=%s", job.job_id, stage)
+        with transaction(self._settings.db_path) as conn:
+            metadata.set_stage(conn, job, stage)
 
     def _fail(self, job: ClaimedJob, code: str, message: str) -> None:
         self._remove_partial_chunks(job)
@@ -171,6 +185,7 @@ class Worker:
             exists = metadata.file_exists(conn, job.file_id)
         if not exists:
             self._store.delete_raw(job.file_id)
+            self._store.delete_work(job.file_id)
             self._vectors.delete_file(job.workspace_id, job.file_id)
 
     @contextmanager
@@ -208,6 +223,16 @@ def _ids(job: ClaimedJob) -> tuple[str, str]:
     return job.job_id, job.file_id
 
 
+def create_recording_reader(settings: Settings) -> RecordingReader:
+    tools = MediaTools(
+        settings.ffmpeg_path,
+        settings.ffprobe_path,
+        settings.media_timeout_seconds,
+        settings.max_media_minutes,
+    )
+    return RecordingReader(tools, Transcriber(settings.whisper_model), settings.max_keyframes)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     stop = threading.Event()
@@ -231,6 +256,7 @@ def main() -> None:
         embedder,
         create_vector_store(settings, embedder),
         Captioner(settings.groq_api_key, settings.vlm_model),
+        create_recording_reader(settings),
     )
     try:
         worker.prepare()

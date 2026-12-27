@@ -24,7 +24,7 @@ export type StoredFile = {
   page_count: number | null;
   tables: Table[] | null;
   notes: string[];
-  job: { state: "queued" | "processing" | "ready" | "failed"; error: ApiProblem | null };
+  job: { state: "queued" | "processing" | "ready" | "failed"; stage: string | null; error: ApiProblem | null };
 };
 
 export type PassageCitation = {
@@ -36,7 +36,10 @@ export type PassageCitation = {
   page_end: number | null;
   heading_path: string[];
   quote: string;
-  image: string | null;
+  modality: "text" | "image" | "video" | "audio";
+  images: string[];
+  start_ms: number | null;
+  end_ms: number | null;
 };
 
 export type QueryCitation = {

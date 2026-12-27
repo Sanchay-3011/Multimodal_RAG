@@ -1,6 +1,7 @@
 """Raw files on disk. Names are always generated here, never taken from the user."""
 
 import logging
+import shutil
 import time
 import uuid
 from collections.abc import Callable
@@ -17,12 +18,14 @@ class FileStore:
         self._raw = data_dir / "raw"
         self._tables = data_dir / "tables"
         self._images = data_dir / "images"
+        self._work = data_dir / "work"
 
     def create_dirs(self) -> None:
         self._incoming.mkdir(parents=True, exist_ok=True)
         self._raw.mkdir(parents=True, exist_ok=True)
         self._tables.mkdir(parents=True, exist_ok=True)
         self._images.mkdir(parents=True, exist_ok=True)
+        self._work.mkdir(parents=True, exist_ok=True)
 
     def new_incoming_path(self) -> Path:
         return self._incoming / f"{uuid.uuid4()}.part"
@@ -35,6 +38,13 @@ class FileStore:
 
     def images_path(self, name: str) -> Path:
         return self._images / name
+
+    def work_path(self, file_id: str) -> Path:
+        """A folder for finished steps of a long job, so that a retry can go on from there."""
+        return self._work / file_id
+
+    def delete_work(self, file_id: str) -> None:
+        shutil.rmtree(self.work_path(file_id), ignore_errors=True)
 
     def delete_derived(self, prefix: str) -> None:
         """Delete the table and image files whose name starts with this.
@@ -82,4 +92,8 @@ class FileStore:
                     removed += 1
             except OSError:
                 logger.warning("could not remove orphan %s", path.name, exc_info=True)
+        for folder in self._work.iterdir():
+            if not is_known(folder.name):
+                self.delete_work(folder.name)
+                removed += 1
         return removed

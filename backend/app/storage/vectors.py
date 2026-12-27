@@ -36,6 +36,11 @@ class Passage:
     chunk_id: str
     table_index: int | None
     image: str | None
+    modality: Modality
+    chunk_index: int
+    start_ms: int | None
+    end_ms: int | None
+    keyframes: list[str]
     file_id: str
     file_name: str
     text: str
@@ -160,6 +165,9 @@ class VectorStore:
                     "chunk_index": chunk.index,
                     "table_index": chunk.table_index,
                     "image_path": chunk.image,
+                    "start_ms": chunk.start_ms,
+                    "end_ms": chunk.end_ms,
+                    "keyframe_paths": chunk.keyframes,
                     "text": chunk.text,
                     _TEXT: chunk.indexed_text(file_name),
                 },
@@ -221,6 +229,19 @@ class VectorStore:
             ).points
         return [_passage(point) for point in points]
 
+    def get_chunks(self, workspace_id: str, file_id: str, indexes: Sequence[int]) -> list[Passage]:
+        """Read chunks of a file by their position."""
+        self.prepare()
+        wanted = models.FieldCondition(key="chunk_index", match=models.MatchAny(any=list(indexes)))
+        with _translate_errors():
+            points, _ = self._client.scroll(
+                self._collection,
+                scroll_filter=models.Filter(must=[*_file_filter(workspace_id, file_id), wanted]),
+                limit=len(indexes),
+                with_payload=True,
+            )
+        return sorted((_passage(point) for point in points), key=lambda item: item.chunk_index)
+
 
 def _equals(key: str, value: str) -> models.FieldCondition:
     return models.FieldCondition(key=key, match=models.MatchValue(value=value))
@@ -234,12 +255,17 @@ def _file_filter(workspace_id: str, file_id: str) -> list[models.Condition]:
     return [_equals("workspace_id", workspace_id), _equals("file_id", file_id)]
 
 
-def _passage(point: models.ScoredPoint) -> Passage:
+def _passage(point: models.ScoredPoint | models.Record) -> Passage:
     payload = point.payload or {}
     return Passage(
         chunk_id=str(point.id),
         table_index=payload.get("table_index"),
         image=payload.get("image_path"),
+        modality=payload["modality"],
+        chunk_index=payload["chunk_index"],
+        start_ms=payload.get("start_ms"),
+        end_ms=payload.get("end_ms"),
+        keyframes=payload.get("keyframe_paths") or [],
         file_id=payload["file_id"],
         file_name=payload["file_name"],
         text=payload["text"],
@@ -247,5 +273,5 @@ def _passage(point: models.ScoredPoint) -> Passage:
         heading_path=payload["heading_path"],
         page=payload["page"],
         page_end=payload["page_end"],
-        score=point.score,
+        score=point.score if isinstance(point, models.ScoredPoint) else 0.0,
     )

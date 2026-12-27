@@ -87,8 +87,13 @@ _VERSION_4 = (
     _retry_unsupported("png", "jpg", "jpeg", "webp", "gif"),
 )
 
+_VERSION_5 = (
+    "ALTER TABLE jobs ADD COLUMN stage TEXT",
+    _retry_unsupported("mp4", "mov", "mkv", "webm", "mp3", "wav", "m4a", "flac", "ogg"),
+)
+
 # Entry N upgrades the database from version N to N + 1.
-_MIGRATIONS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4)
+_MIGRATIONS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5)
 SCHEMA_VERSION = len(_MIGRATIONS)
 
 

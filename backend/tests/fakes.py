@@ -2,6 +2,7 @@
 
 import os
 import time
+import wave
 from collections.abc import AsyncIterator, Callable, Sequence
 from multiprocessing.connection import Connection
 from pathlib import Path
@@ -12,12 +13,15 @@ from pydantic import BaseModel
 
 from app.ingestion.document import DOCUMENT_MODALITIES, Chunk, Modality, ParsedDocument
 from app.ingestion.images import IMAGE_TYPES
+from app.ingestion.media import Line, MediaTools
 from app.ingestion.parse import DocumentParser, ParserConfig, _LazyReader, _read, _Request
+from app.ingestion.recording import RecordingReader
 from app.ingestion.tables import TABLE_TYPES
 from app.llm.caption import Captioner
 from app.llm.embeddings import Embedder
 from app.llm.groq import GroqClient, LlmError, Message, Usage
 from app.llm.rerank import Reranker
+from app.llm.transcribe import Transcriber
 from app.storage.vectors import IndexUnavailable, Passage, SearchMode, VectorStore
 
 DIMENSION = 64
@@ -117,6 +121,11 @@ class FakeVectors(VectorStore):
                 page=chunk.page,
                 page_end=chunk.page_end,
                 score=0.0,
+                modality=chunk.modality,
+                chunk_index=chunk.index,
+                start_ms=chunk.start_ms,
+                end_ms=chunk.end_ms,
+                keyframes=chunk.keyframes,
             )
             for chunk in chunks
         ]
@@ -124,6 +133,11 @@ class FakeVectors(VectorStore):
     def delete_file(self, workspace_id: str, file_id: str) -> None:
         self._check()
         self.files.pop((workspace_id, file_id), None)
+
+    def get_chunks(self, workspace_id: str, file_id: str, indexes: Sequence[int]) -> list[Passage]:
+        self._check()
+        stored = self.files.get((workspace_id, file_id), [])
+        return [item for item in stored if item.chunk_index in indexes]
 
     def search(
         self,
@@ -184,6 +198,33 @@ class FakeCaptioner(Captioner):
                 return LlmError("rate_limited", "Groq's rate limit is reached.", 900)
             done(position, self.captions.pop(0))
         return None
+
+
+class FakeTranscriber(Transcriber):
+    """Hears one line every ten seconds, for as long as the recording lasts."""
+
+    def __init__(self) -> None:
+        super().__init__("speech-model")
+        self.calls = 0
+
+    def transcribe(self, audio: Path) -> list[Line]:
+        self.calls += 1
+        with wave.open(str(audio)) as source:
+            seconds = source.getnframes() // source.getframerate()
+        return [
+            Line(start_ms=at * 1000, end_ms=at * 1000 + 8000, text=f"Line {at}.")
+            for at in range(0, seconds, 10)
+        ]
+
+
+class FakeRecordings(RecordingReader):
+    """Runs the real ffmpeg, but not the speech model."""
+
+    def __init__(self, max_minutes: int = 5, max_keyframes: int = 12) -> None:
+        self.heard = FakeTranscriber()
+        super().__init__(
+            MediaTools("ffmpeg", "ffprobe", 60, max_minutes), self.heard, max_keyframes
+        )
 
 
 # Replacements for the parser's child process. They must be importable by name.

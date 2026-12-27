@@ -6,8 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-Modality = Literal["text", "table", "image"]
-DOCUMENT_MODALITIES: tuple[Modality, ...] = ("text", "image")
+Modality = Literal["text", "table", "image", "video", "audio"]
+DOCUMENT_MODALITIES: tuple[Modality, ...] = ("text", "image", "video", "audio")
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,9 @@ class Chunk:
     modality: Modality = "text"
     table_index: int | None = None  # for a table card, which table it describes
     image: str | None = None  # name of the stored image
+    start_ms: int | None = None  # for video and audio
+    end_ms: int | None = None
+    keyframes: list[str] = field(default_factory=list)  # names of stored images
 
     def indexed_text(self, file_name: str) -> str:
         """The text that is embedded and searched: title and headings, then the body."""
@@ -84,3 +87,7 @@ class ParsedDocument:
     tables: list[TableInfo] | None = None
     images: list[ParsedImage] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # shown to the user
+
+    @property
+    def has_images(self) -> bool:
+        return any(chunk.image or chunk.keyframes for chunk in self.chunks)

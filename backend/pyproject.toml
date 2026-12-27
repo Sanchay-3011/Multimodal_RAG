@@ -7,6 +7,7 @@ dependencies = [
     "docling>=2.159.2",
     "duckdb>=2.0.1",
     "fastapi>=0.168.5",
+    "faster-whisper>=1.2",
     "groq>=1.7.0",
     "onnxruntime>=1.32.0",
     "pydantic>=2.14.4",
@@ -14,6 +15,7 @@ dependencies = [
     "python-calamine>=0.11.0",
     "python-multipart>=0.0.37",
     "qdrant-client>=1.21.0",
+    "scenedetect>=0.6.7",
     "sentence-transformers>=6.3.0",
     "sqlglot>=30.41.0",
     "torch>=2.16.0",
@@ -41,7 +43,7 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["docx", "openpyxl", "pypdfium2"]
+module = ["docx", "faster_whisper", "openpyxl", "pypdfium2"]
 ignore_missing_imports = true
 
 [dependency-groups]

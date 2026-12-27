@@ -8,7 +8,9 @@ import {
   type PassageCitation,
   type QueryCitation,
 } from "@/lib/api";
+import { clock } from "@/lib/clock";
 import { SafeMarkdown } from "./answer";
+import { Player } from "./player";
 
 const HAS_TABLE = /^\|[-:| ]+\|$/m;
 
@@ -52,7 +54,9 @@ export function Evidence({
 }
 
 function Passage({ workspace, citation }: { workspace: string; citation: PassageCitation }) {
-  const { page, page_end: last } = citation;
+  const { page, page_end: last, start_ms: start, end_ms: end } = citation;
+  const isRecording = citation.modality === "video" || citation.modality === "audio";
+  const times = start !== null && end !== null && `${clock(start)} to ${clock(end)}`;
   const pages = page && (last && last !== page ? `Pages ${page} to ${last}` : `Page ${page}`);
   const isPdf = citation.file_name.toLowerCase().endsWith(".pdf");
   const url = contentUrl(workspace, citation.file_id);
@@ -61,7 +65,7 @@ function Passage({ workspace, citation }: { workspace: string; citation: Passage
       <div className="text-sm">
         <p className="font-medium break-words">{citation.file_name}</p>
         <p className="text-muted">
-          {[pages, citation.heading_path.join(" › ")].filter(Boolean).join(" · ")}
+          {[times, pages, citation.heading_path.join(" › ")].filter(Boolean).join(" · ")}
         </p>
         <a
           href={isPdf && page ? `${url}#page=${page}` : url}
@@ -69,18 +73,26 @@ function Passage({ workspace, citation }: { workspace: string; citation: Passage
           rel="noreferrer"
           className="text-accent hover:underline"
         >
-          {isPdf ? (page ? `Open at page ${page}` : "Open file") : "Download file"}
+          {isPdf ? (page ? `Open at page ${page}` : "Open file") : isRecording ? "Open file" : "Download file"}
         </a>
       </div>
-      {citation.image && (
+      {isRecording && (
+        <Player
+          key={`${citation.file_id}-${start}`}
+          workspace={workspace}
+          citation={citation}
+        />
+      )}
+      {citation.images.map((name) => (
         // The API serves this from another address, so Next.js can't optimise it.
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={imageUrl(workspace, citation.file_id, citation.image)}
+          key={name}
+          src={imageUrl(workspace, citation.file_id, name)}
           alt={`Image from ${citation.file_name}`}
           className="w-full rounded border border-line bg-white"
         />
-      )}
+      ))}
       <blockquote className="border-l-2 border-accent pl-3 text-sm break-words">
         {HAS_TABLE.test(citation.quote) ? (
           <div className="answer">
@@ -90,9 +102,9 @@ function Passage({ workspace, citation }: { workspace: string; citation: Passage
           <p className="whitespace-pre-wrap">{citation.quote}</p>
         )}
       </blockquote>
-      {citation.image && (
+      {citation.images.length > 0 && (
         <p className="text-sm text-muted">
-          The description was written by a model and can be wrong. The image is the source.
+          Descriptions of pictures are written by a model and can be wrong. Trust the picture.
         </p>
       )}
     </>

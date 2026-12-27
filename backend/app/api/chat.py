@@ -9,6 +9,7 @@ from app.api.deps import AnswererDep, WorkspaceId
 from app.api.schemas import ChatRequest
 from app.generation.answer import Answerer, Citation, Done, SourceKind, SqlFailed
 from app.generation.citations import Text
+from app.generation.evidence import pictures
 from app.llm.groq import LlmError, Message
 from app.retrieval.tables import TableAnswer
 from app.storage.vectors import IndexUnavailable, Passage
@@ -82,7 +83,10 @@ def _citation(source: Passage | TableAnswer) -> dict[str, object]:
             "page_end": source.page_end,
             "heading_path": source.heading_path,
             "quote": source.text,
-            "image": source.image,
+            "modality": source.modality,
+            "images": pictures(source),
+            "start_ms": source.start_ms,
+            "end_ms": source.end_ms,
         }
     return {
         "kind": "query",

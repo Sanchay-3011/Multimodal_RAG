@@ -32,7 +32,7 @@ from app.storage import metadata
 from app.storage.db import connect
 from app.storage.file_store import FileStore
 from app.storage.vectors import Passage, SearchMode
-from app.worker import Worker
+from app.worker import Worker, create_recording_reader
 
 HERE = Path(__file__).parent
 WORKSPACE = "evals"
@@ -100,6 +100,7 @@ def ingest(settings: Settings) -> None:
         embedder,
         create_vector_store(settings, embedder),
         Captioner(settings.groq_api_key, settings.vlm_model),
+        create_recording_reader(settings),
     )
     worker.prepare()
     store = FileStore(settings.data_dir)

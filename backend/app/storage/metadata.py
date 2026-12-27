@@ -29,6 +29,7 @@ class JobRecord:
     created_at: int
     started_at: int | None
     finished_at: int | None
+    stage: str | None = None  # what the worker is doing, for long jobs
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ def _job(row: sqlite3.Row) -> JobRecord:
         created_at=row["created_at"],
         started_at=row["started_at"],
         finished_at=row["finished_at"],
+        stage=row["stage"] if row["state"] == "processing" else None,
     )
 
 
@@ -218,7 +220,7 @@ def claim_next_job(conn: sqlite3.Connection, lease_ms: int, max_attempts: int) -
     token = str(uuid.uuid4())
     rows = conn.execute(
         "UPDATE jobs SET state = 'processing', claim_token = ?, lease_expires_at = ?,"
-        " attempts = attempts + 1, started_at = COALESCE(started_at, ?)"
+        " stage = NULL, attempts = attempts + 1, started_at = COALESCE(started_at, ?)"
         " WHERE id = ("
         "   SELECT id FROM jobs"
         "   WHERE (state = 'queued' OR (state = 'processing' AND lease_expires_at <= ?))"
@@ -241,6 +243,13 @@ def claim_next_job(conn: sqlite3.Connection, lease_ms: int, max_attempts: int) -
         extension=file["extension"],
         attempts=row["attempts"],
         claim_token=token,
+    )
+
+
+def set_stage(conn: sqlite3.Connection, job: ClaimedJob, stage: str) -> None:
+    conn.execute(
+        "UPDATE jobs SET stage = ? WHERE id = ? AND claim_token = ?",
+        (stage, job.job_id, job.claim_token),
     )
 
 

@@ -89,10 +89,12 @@ docker-compose.yml  # qdrant
 **Video and audio**
 - Probe with `ffprobe` first. Handle files with no audio track, and use an embedded subtitle track instead of transcribing when there is one.
 - Transcribe with timestamps. Keep the original language; don't translate silently.
-- Take one keyframe per detected scene, plus one every 30s in long static scenes. Drop near-duplicates by perceptual hash before captioning. Cap keyframes per video in config.
+- Take one keyframe per detected scene, plus one every 30s in long static scenes. Look for scenes in a small copy (360p, 5 frames a second), by brightness only, or slide changes are missed.
+- Compare keyframes by the share of a 64×36 grid that changed. Usual perceptual hashes see all white slides as the same picture. Frames that look alike share one caption, but every segment keeps its picture. `MAX_KEYFRAMES` caps the captions per video.
+- Use word timestamps. Whisper's line times stretch over the silence that VAD removed. Drop lines that are too fast to have been said (`is_invented`).
 - Send keyframes through the image path (caption + OCR), so slides and on-screen text are searchable.
 - Build segments of about 30-60s, cut at sentence and scene boundaries. Each holds its transcript, keyframe captions and OCR text.
-- Report progress per stage (`transcribing`, `extracting frames`, `captioning`) and save each stage's output, so a retry resumes instead of starting over.
+- Report progress per stage (`transcribing`, `extracting frames`, `captioning`, `indexing`) and save each stage's output in `DATA_DIR/work/<file_id>`, so a retry resumes instead of starting over.
 
 Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_path, chunk_index`, plus `image_path` for images and `start_ms, end_ms, keyframe_paths` for video and audio.
 
@@ -124,7 +126,7 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 - Serve original files with `nosniff`, and inline only for types that can't run scripts. HTML is always a download.
 - Answers can be steered by an uploaded file. The web interface draws their Markdown without images or links, which could leak data to another site.
 - Every query against every store filters by `workspace_id`. Test this explicitly.
-- Run ffmpeg with an argument list (never `shell=True`), a timeout and `-protocol_whitelist file,pipe`. A crafted media file can otherwise make it read other files or URLs.
+- Run ffmpeg with an argument list (never `shell=True`), a timeout and `-protocol_whitelist file,pipe`. The whitelist must allow `file`, so it does **not** stop a playlist from reading other files. Always force the input format too (`-f`, from the detected type). Give OpenCV and PySceneDetect only the copy that ffmpeg made, never the upload.
 - Limit file size, page count, media duration and decompressed size. Store files under generated names, never user-supplied paths.
 - Never commit secrets. Keep `.env.example` up to date.
 
@@ -136,8 +138,8 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 - Parsing and OCR are CPU-heavy. Never run them in the FastAPI event loop.
 - Video costs add up through keyframe captions. Log the frame count and caption cost per file.
 - Stream uploads to disk; never read a whole video into memory. The media endpoint must support HTTP Range requests or seeking won't work.
-- Whisper can invent text over silence or music. Enable VAD filtering.
-- File types whose phase isn't built yet fail with `not_supported_yet`. Uploading them again retries them.
+- Whisper can invent text over silence or music. Enable VAD filtering. It runs on the CPU, because its GPU version needs another CUDA than PyTorch brings. A minute of speech takes about 10 seconds.
+- winget changes the PATH only for new terminals. Until then, set `FFMPEG_PATH` and `FFPROBE_PATH`.
 - Groq's free plan allows about one question a minute, and 100 requests a day per model. A table question takes at least 2. Strict structured outputs can't be streamed. Its limits apply to the whole organization.
 - Changing the embedding model means re-indexing everything. Store the model name with the collection and refuse to mix.
 

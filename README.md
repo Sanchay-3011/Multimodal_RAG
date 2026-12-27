@@ -3,18 +3,21 @@
 Upload structured and unstructured files, then ask questions about them with cited answers.
 The full design is in [CLAUDE.md](CLAUDE.md).
 
-**Status: Phase 6.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
+**Status: Phase 7.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
 answers with checked citations. Ask about CSV, Excel, Parquet and JSON files, and get answers
 worked out with SQL, together with the query and its result. A router picks documents, tables or
 both for each question. Ask about PNG, JPEG, WebP and GIF images, and figures inside documents: a
-vision model describes each one, and the answer model looks at the image itself. Audio and video
-come in a later phase.
+vision model describes each one, and the answer model looks at the image itself. Ask about
+video and audio too: speech is written down on your computer, slides and scenes are described, and
+each source plays from the cited moment.
 
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 if needed
 - Docker, for Qdrant
 - A [Groq API key](https://console.groq.com/keys), for chat answers and for describing images
+- [ffmpeg](https://ffmpeg.org/download.html), for video and audio (`winget install Gyan.FFmpeg`, then open a
+  new terminal)
 - Node.js 24, for the web interface
 - About 10 GB of free disk space. An NVIDIA GPU is optional but makes search much faster.
 
@@ -41,15 +44,16 @@ To use another address for the API, set `NEXT_PUBLIC_API_URL` for the web interf
 address of the web interface in `WEB_ORIGINS` in `.env`.
 
 The first start downloads the embedding and reranking models (about 3.5 GB), and the first PDF
-downloads Docling's layout and OCR models. If `uv sync` times out on a slow connection, set
+downloads Docling's layout and OCR models. The first video or audio file downloads the speech model
+(about 480 MB). If `uv sync` times out on a slow connection, set
 `UV_HTTP_TIMEOUT=600` and run it again.
 
 Data goes to `~/.multimodal_rag`. Keep it out of OneDrive and similar synced folders.
 
 **What leaves your computer:** each question, recent chat history and the few best-matching
 passages go to Groq. For tables, it is the column names, a few sample values per column, and the
-rows of the query result (up to 50). Every image you upload, and up to 10 figures per document, go
-to Groq once to be described, and again when a question is about them. Other whole files, embeddings
+rows of the query result (up to 50). Every image you upload, and up to 10 figures per document and 12
+pictures per video, go to Groq once to be described, and again when a question is about them. Other whole files, embeddings
 and searches stay local.
 
 There is no authentication. Workspaces keep files apart but do not protect them, so don't

@@ -44,12 +44,12 @@ def test_image_is_captioned_read_and_shown_to_the_model(
     [citation] = [data for name, data in ask(client, "pump colour?") if name == "citation"]
     message = llm.calls[0][1][1]
     assert message.images == (image_files(settings)[0].read_bytes(),)
-    assert '"attached_image": 1' in message.content
-    url = f"/workspaces/ws1/files/{file_id}/images/{citation['image']}"
+    assert '"attached_images": [1]' in message.content
+    url = f"/workspaces/ws1/files/{file_id}/images/{citation['images'][0]}"
     response = client.get(url)
     assert (response.status_code, response.headers["content-type"]) == (200, "image/jpeg")
     assert client.get(url.replace("ws1", "ws2")).status_code == 404
-    for name in ("x.jpg", "..%2Fapp.sqlite3", f"{citation['image']}.jpg", "0.jpg"):
+    for name in ("x.jpg", "..%2Fapp.sqlite3", f"{citation['images'][0]}.jpg", "0.jpg"):
         assert client.get(f"/workspaces/ws1/files/{file_id}/images/{name}").status_code == 404
     assert client.delete(f"/workspaces/ws1/files/{file_id}").status_code == 204
     assert image_files(settings) == []

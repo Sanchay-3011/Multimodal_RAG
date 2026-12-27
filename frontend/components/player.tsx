@@ -12,7 +12,7 @@ export function Player({ workspace, citation }: { workspace: string; citation: P
     src: contentUrl(workspace, citation.file_id),
     controls: true,
     preload: "metadata",
-    className: "w-full rounded",
+    className: "w-full shrink-0 rounded-2xl",
     "aria-label": `${citation.file_name}, from ${clock(start)}`,
     onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
       event.currentTarget.currentTime = start / 1000;

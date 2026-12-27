@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { accept, kindOf, KINDS } from "./kinds.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clock } from "./clock.ts";
@@ -51,4 +53,12 @@ test("citations become links, and other brackets stay", () => {
 
 test("times are written like in the answers", () => {
   assert.deepEqual([0, 65_999, 3_725_000].map(clock), ["0:00", "1:05", "1:02:05"]);
+});
+
+test("the page offers exactly the file types that the API accepts", () => {
+  const source = readFileSync("../backend/app/ingestion/detect.py", "utf8");
+  const list = source.slice(source.indexOf("ACCEPTED_TYPES")).split("\n}")[0];
+  const accepted = [...list.matchAll(/^ {4}"(\w+)":/gm)].map((match) => `.${match[1]}`);
+  assert.deepEqual(accept(KINDS).split(",").sort(), accepted.sort());
+  assert.deepEqual(["Q3.XLSX", "a.b.mov"].map(kindOf), ["table", "video"]);
 });

@@ -1,11 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { contentUrl, deleteFile, listFiles, uploadFile, type StoredFile } from "@/lib/api";
-
-const POLL_MS = 2000;
-const ACCEPT =
-  ".pdf,.docx,.pptx,.html,.htm,.md,.txt,.csv,.xlsx,.json,.parquet,.png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.mkv,.webm,.mp3,.wav,.m4a,.flac,.ogg";
+import { contentUrl, type StoredFile } from "@/lib/api";
+import { KINDS, kindOf, type Kind } from "@/lib/kinds";
+import type { useFiles } from "@/lib/use-files";
+import { KindIcon, PlusIcon, TrashIcon } from "./icons";
 
 const STAGES: Record<string, string> = {
   transcribing: "Writing down what is said…",
@@ -14,114 +12,55 @@ const STAGES: Record<string, string> = {
   indexing: "Adding it to the search…",
 };
 
-type Upload = { key: string; name: string; fraction: number; error?: string; note?: string };
-
-export function Files({ workspace }: { workspace: string }) {
-  const [files, setFiles] = useState<StoredFile[] | null>(null);
-  const [problem, setProblem] = useState("");
-  const [uploads, setUploads] = useState<Upload[]>([]);
-  const [dragging, setDragging] = useState(false);
-  const picker = useRef<HTMLInputElement>(null);
-
-  const refresh = useCallback(
-    () =>
-      listFiles(workspace).then(
-        (list) => {
-          setFiles(list);
-          setProblem("");
-        },
-        (error: Error) => setProblem(error.message),
-      ),
-    [workspace],
-  );
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  const working = files?.some((file) => ["queued", "processing"].includes(file.job.state));
-  useEffect(() => {
-    if (!working && !problem) return;
-    const timer = setInterval(() => void refresh(), POLL_MS);
-    return () => clearInterval(timer);
-  }, [working, problem, refresh]);
-
-  async function add(list: FileList | null) {
-    const chosen = Array.from(list ?? []).map((file) => ({ file, key: crypto.randomUUID() }));
-    const change = (key: string, update: Partial<Upload>) =>
-      setUploads((all) => all.map((item) => (item.key === key ? { ...item, ...update } : item)));
-    setUploads((all) => [
-      ...all.filter((item) => !item.error && !item.note),
-      ...chosen.map(({ file, key }) => ({ key, name: file.name, fraction: 0 })),
-    ]);
-    for (const { file, key } of chosen) {
-      try {
-        const result = await uploadFile(workspace, file, (fraction) => change(key, { fraction }));
-        if (result.duplicate) change(key, { fraction: 1, note: "Already in this workspace." });
-        else setUploads((all) => all.filter((item) => item.key !== key));
-      } catch (error) {
-        change(key, { error: (error as Error).message });
-      }
-      await refresh();
-    }
-  }
-
-  async function remove(file: StoredFile) {
-    if (!window.confirm(`Delete ${file.file_name}? This can't be undone.`)) return;
-    try {
-      await deleteFile(workspace, file.id);
-      await refresh();
-    } catch (error) {
-      setProblem((error as Error).message);
-    }
-  }
-
+export function Files({
+  workspace,
+  store,
+  onPick,
+}: {
+  workspace: string;
+  store: ReturnType<typeof useFiles>;
+  onPick: (kinds: Kind[]) => void;
+}) {
+  const { files, problem, uploads, remove } = store;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
       <button
         type="button"
-        className={`rounded-lg border border-dashed px-3 py-5 text-sm ${dragging ? "border-accent bg-accent-soft" : "border-line"}`}
-        onClick={() => picker.current?.click()}
-        onDragOver={(event) => {
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(event) => {
-          event.preventDefault();
-          setDragging(false);
-          void add(event.dataTransfer.files);
-        }}
+        className="well glass-button flex shrink-0 flex-col items-center gap-3 rounded-3xl px-3 py-5"
+        onClick={() => onPick(KINDS)}
       >
-        <span className="font-medium text-accent">Choose files</span> or drop them here
+        <span className="flex -space-x-1.5">
+          {KINDS.map((kind) => (
+            <KindIcon key={kind.id} kind={kind.id} small />
+          ))}
+        </span>
+        <span className="flex items-center gap-1.5 font-semibold">
+          <PlusIcon /> Add files
+        </span>
+        <span className="text-sm text-muted">or drop them anywhere on the page</span>
       </button>
-      <input
-        ref={picker}
-        type="file"
-        multiple
-        hidden
-        accept={ACCEPT}
-        onChange={(event) => {
-          void add(event.target.files);
-          event.target.value = "";
-        }}
-      />
       {problem && (
         <p role="alert" className="text-sm text-danger">
           {problem}
         </p>
       )}
-      <ul className="flex flex-col divide-y divide-line">
+      <ul className="flex flex-col gap-2">
         {uploads.map((item) => (
-          <li key={item.key} className="py-2 text-sm">
-            <p className="truncate">{item.name}</p>
-            {item.error ? (
-              <p className="text-danger">{item.error}</p>
-            ) : (
-              <p className="text-muted">
-                {item.note ?? `Uploading ${Math.round(item.fraction * 100)}%`}
-              </p>
-            )}
+          <li key={item.key} className="well flex gap-3 rounded-2xl p-3 text-sm">
+            <KindIcon kind={kindOf(item.name)} small />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium">{item.name}</p>
+              {item.error ? (
+                <p className="text-danger">{item.error}</p>
+              ) : (
+                <p className="text-muted">
+                  {item.note ?? `Uploading ${Math.round(item.fraction * 100)}%`}
+                </p>
+              )}
+              {!item.error && !item.note && (
+                <progress value={item.fraction} aria-label={`Uploading ${item.name}`} />
+              )}
+            </div>
           </li>
         ))}
         {files?.map((file) => (
@@ -129,9 +68,7 @@ export function Files({ workspace }: { workspace: string }) {
         ))}
       </ul>
       {files?.length === 0 && uploads.length === 0 && (
-        <p className="text-sm text-muted">
-          No files yet. Add documents, spreadsheets, images or recordings to ask about them.
-        </p>
+        <p className="px-1 text-sm text-muted">Your files will be listed here.</p>
       )}
     </div>
   );
@@ -162,24 +99,26 @@ function FileRow({
 }) {
   const { state, error } = file.job;
   return (
-    <li className="py-2 text-sm">
+    <li className="well flex gap-3 rounded-2xl p-3 text-sm">
+      <KindIcon kind={kindOf(file.file_name)} small />
+      <div className="min-w-0 flex-1">
       <div className="flex items-start justify-between gap-2">
         <a
           href={contentUrl(workspace, file.id)}
           target="_blank"
           rel="noreferrer"
           title={file.file_name}
-          className="min-w-0 truncate hover:underline"
+          className="min-w-0 truncate font-medium hover:underline"
         >
           {file.file_name}
         </a>
         <button
           type="button"
           aria-label={`Delete ${file.file_name}`}
-          className="shrink-0 text-muted hover:text-danger"
+          className="-m-1.5 shrink-0 rounded-full p-2 text-muted hover:text-danger"
           onClick={onDelete}
         >
-          Delete
+          <TrashIcon />
         </button>
       </div>
       <p className="text-muted">
@@ -229,6 +168,7 @@ function FileRow({
           )}
         </details>
       ))}
+      </div>
     </li>
   );
 }

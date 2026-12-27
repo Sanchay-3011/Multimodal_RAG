@@ -1,10 +1,14 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import type { Citation } from "@/lib/api";
+import { accept, KINDS, type Kind } from "@/lib/kinds";
+import { useFiles } from "@/lib/use-files";
 import { Chat } from "./chat";
 import { Evidence } from "./evidence";
 import { Files } from "./files";
+import { KindIcon } from "./icons";
+import { Wallpaper } from "./wallpaper";
 
 const KEY = "workspace";
 const VALID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -30,13 +34,55 @@ export function Workspace() {
 function Open({ workspace }: { workspace: string }) {
   const [shown, setShown] = useState<Citation | null>(null);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const store = useFiles(workspace);
+
+  function pick(kinds: Kind[]) {
+    if (!picker.current) return;
+    picker.current.accept = accept(kinds);
+    picker.current.click();
+  }
+
+  function add(files: FileList | null) {
+    if (!files?.length) return;
+    setFilesOpen(true); // on a phone, the list with the progress is folded away
+    void store.add(files);
+  }
+
+  function drag(event: DragEvent, over: boolean) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault(); // or the browser would leave the page and open the file
+    setDragging(over);
+  }
 
   return (
-    <div className="flex h-dvh flex-col md:flex-row">
+    <div
+      className="isolate flex h-dvh flex-col gap-3 p-3 md:flex-row"
+      onDragOver={(event) => drag(event, true)}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) drag(event, false);
+      }}
+      onDrop={(event) => {
+        drag(event, false);
+        add(event.dataTransfer.files);
+      }}
+    >
+      <Wallpaper />
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          add(event.target.files);
+          event.target.value = "";
+        }}
+      />
       <aside
-        className={`${filesOpen ? "max-h-[60dvh]" : "max-h-14"} flex shrink-0 flex-col overflow-hidden border-b border-line bg-panel md:max-h-none md:w-80 md:border-r md:border-b-0`}
+        className={`${filesOpen ? "max-h-[60dvh]" : "max-h-14"} glass flex shrink-0 flex-col overflow-hidden rounded-[28px] md:max-h-none md:w-80`}
       >
-        <div className="flex h-14 shrink-0 items-center justify-between px-4">
+        <div className="flex h-14 shrink-0 items-center justify-between px-5">
           <WorkspaceName name={workspace} />
           <button
             type="button"
@@ -47,10 +93,26 @@ function Open({ workspace }: { workspace: string }) {
             {filesOpen ? "Hide files" : "Show files"}
           </button>
         </div>
-        <Files workspace={workspace} />
+        <Files workspace={workspace} store={store} onPick={pick} />
       </aside>
-      <Chat workspace={workspace} shown={shown} onShow={setShown} />
+      <Chat workspace={workspace} shown={shown} onShow={setShown} onPick={pick} />
       {shown && <Evidence workspace={workspace} citation={shown} onClose={() => setShown(null)} />}
+      {dragging && <DropHint />}
+    </div>
+  );
+}
+
+function DropHint() {
+  return (
+    <div className="pointer-events-none fixed inset-0 z-20 grid place-items-center p-6">
+      <div className="glass flex flex-col items-center gap-4 rounded-[36px] px-12 py-10 text-center">
+        <span className="flex gap-2">
+          {KINDS.map((kind) => (
+            <KindIcon key={kind.id} kind={kind.id} />
+          ))}
+        </span>
+        <p className="text-2xl font-semibold">Drop to add</p>
+      </div>
     </div>
   );
 }
@@ -74,7 +136,7 @@ function WorkspaceName({ name }: { name: string }) {
         value={draft}
         maxLength={64}
         spellCheck={false}
-        className="w-36 min-w-0 rounded border border-transparent bg-transparent px-1 font-medium hover:border-line"
+        className="w-36 min-w-0 rounded-lg border border-transparent bg-transparent px-1.5 py-1 font-semibold hover:border-line"
         onChange={(event) => setDraft(event.target.value)}
         onBlur={apply}
         onKeyDown={(event) => {

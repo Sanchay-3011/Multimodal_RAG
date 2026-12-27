@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import { clock } from "@/lib/clock";
 import { SafeMarkdown } from "./answer";
+import { CloseIcon } from "./icons";
 import { Player } from "./player";
 
 const HAS_TABLE = /^\|[-:| ]+\|$/m;
@@ -33,22 +34,29 @@ export function Evidence({
       ref={panel}
       tabIndex={-1}
       aria-label={`Source ${citation.number}`}
-      className="fixed inset-x-0 bottom-0 flex max-h-[75dvh] flex-col gap-4 overflow-y-auto border-t border-line bg-panel p-4 outline-none lg:static lg:max-h-none lg:w-sm lg:shrink-0 lg:border-t-0 lg:border-l xl:w-lg"
+      className="glass glass-thick fixed inset-x-3 bottom-3 z-10 flex max-h-[75dvh] flex-col overflow-hidden rounded-[28px] outline-none lg:relative lg:inset-auto lg:max-h-none lg:w-sm lg:shrink-0 xl:w-md"
       onKeyDown={(event) => {
         if (event.key === "Escape") onClose();
       }}
     >
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold">Source {citation.number}</h2>
-        <button type="button" className="text-sm text-muted hover:text-ink" onClick={onClose}>
-          Close
+      <div className="flex shrink-0 items-center justify-between px-5 pt-4 pb-3">
+        <h2 className="text-lg font-semibold">Source {citation.number}</h2>
+        <button
+          type="button"
+          aria-label="Close"
+          className="well glass-button grid size-9 place-items-center rounded-full"
+          onClick={onClose}
+        >
+          <CloseIcon />
         </button>
       </div>
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 pb-5">
       {citation.kind === "passage" ? (
         <Passage workspace={workspace} citation={citation} />
       ) : (
         <Query citation={citation} />
       )}
+      </div>
     </section>
   );
 }
@@ -90,10 +98,10 @@ function Passage({ workspace, citation }: { workspace: string; citation: Passage
           key={name}
           src={imageUrl(workspace, citation.file_id, name)}
           alt={`Image from ${citation.file_name}`}
-          className="w-full rounded border border-line bg-white"
+          className="w-full rounded-2xl bg-white"
         />
       ))}
-      <blockquote className="border-l-2 border-accent pl-3 text-sm break-words">
+      <blockquote className="well shrink-0 rounded-2xl p-4 text-sm break-words">
         {HAS_TABLE.test(citation.quote) ? (
           <div className="answer">
             <SafeMarkdown>{citation.quote}</SafeMarkdown>
@@ -125,7 +133,7 @@ function Query({ citation }: { citation: QueryCitation }) {
           </li>
         ))}
       </ul>
-      <div className="max-h-96 shrink-0 overflow-auto rounded border border-line">
+      <div className="max-h-96 shrink-0 overflow-auto rounded-2xl border border-line">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 bg-page">
             <tr>
@@ -159,7 +167,7 @@ function Query({ citation }: { citation: QueryCitation }) {
       )}
       <div>
         <h3 className="text-sm font-medium">Query</h3>
-        <pre className="mt-1 rounded border border-line bg-page p-3 text-xs whitespace-pre-wrap">
+        <pre className="well mt-1 rounded-2xl p-3 text-xs whitespace-pre-wrap">
           {citation.sql}
         </pre>
       </div>

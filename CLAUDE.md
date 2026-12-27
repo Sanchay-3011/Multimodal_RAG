@@ -156,6 +156,7 @@ uv run pytest
 uv run ruff check . && uv run ruff format . && uv run mypy app tests evals
 uv run python -m evals.run                        # search evals, free
 uv run python -m evals.run --answers all          # also answers, uses Groq quota (or: documents, tables, mixed)
+uv run python -m evals.run --captions             # describes new corpus pictures once, uses Groq quota
 uv run python -m evals.run --routes               # checks the router, uses only its quota
 cd frontend && npm run dev                       # http://127.0.0.1:3000
 npm test && npm run lint && npm run build         # in frontend/
@@ -174,6 +175,8 @@ npm test && npm run lint && npm run build         # in frontend/
 Start with about 20 golden questions on text documents (Phase 2) and grow the set with each phase. By Phase 8, keep at least 30 in `evals/`, covering: text lookup, SQL aggregation, image questions, video questions (spoken and visual-only), mixed SQL + document questions, and unanswerable questions.
 
 Track routing accuracy, retrieval recall@6, SQL result correctness, answer faithfulness and correct refusals. For video, also check that the cited timestamp contains the answer. Run evals before and after any change to chunking, prompts, retrieval or models, and report both numbers. Don't claim an improvement without them. Read the answers too, not only the scores: list near-miss values under `wrong` in `golden.jsonl`, or a wrong answer can pass.
+
+Descriptions of the corpus pictures are saved in `evals/captions.json`, so a run doesn't pay for them. Without one, image questions are skipped, and the run says so. `at` in `golden.jsonl` is the second of a recording that holds the answer. The runner lists numbers that no cited text holds: a cheap sign of an invented fact, not proof of a faithful answer.
 
 ## Build order
 

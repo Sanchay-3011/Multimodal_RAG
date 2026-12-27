@@ -20,3 +20,13 @@
 {"id": "none-hx400", "question": "What is the maximum flow of the HX-400?", "file": null, "evidence": null, "answer": [], "wrong": []}
 {"id": "none-world", "question": "What is the capital of Australia?", "file": null, "evidence": null, "answer": [], "wrong": []}
 {"id": "none-pension", "question": "How much does the company pay into my pension?", "file": null, "evidence": null, "answer": [], "wrong": []}
+{"id": "image-downtime-most", "question": "Which site had the most unplanned downtime in 2025?", "file": "downtime-chart.png", "evidence": null, "answer": ["Troms"], "wrong": []}
+{"id": "image-downtime-least", "question": "At which site did the pumps stand still for the fewest unplanned hours in 2025?", "file": "downtime-chart.png", "evidence": null, "answer": ["Lisbon"], "wrong": []}
+{"id": "image-first-aid", "question": "In which room of the Bergen warehouse is the first aid kit?", "file": "warehouse-plan.png", "evidence": null, "answer": ["test bench"], "wrong": ["paint shop", "goods in", "packing", "spare parts"]}
+{"id": "video-milky-oil", "question": "What does it mean when the oil looks milky?", "file": "service-training.mp4", "evidence": "water has entered the gearbox", "at": 32, "answer": ["water"], "wrong": []}
+{"id": "video-glasses", "question": "Why do I need safety glasses before opening a pump?", "file": "service-training.mp4", "evidence": "under tension", "at": 11, "answer": ["spring"], "wrong": []}
+{"id": "video-solvent", "question": "Why shouldn't I clean the filter with solvent?", "file": "service-training.mp4", "evidence": "rubber ring", "at": 78, "answer": ["swell"], "wrong": []}
+{"id": "video-shown-extension", "question": "Which extension do I call in an emergency?", "file": "service-training.mp4", "evidence": "4471", "at": 58, "answer": ["4471"], "wrong": []}
+{"id": "video-shown-lever", "question": "What colour is the emergency stop lever in the training video?", "file": "service-training.mp4", "evidence": "Emergency stop", "at": 70, "answer": ["green"], "wrong": ["\\bred\\b"]}
+{"id": "none-video-price", "question": "How much does the service training by Anna cost?", "file": null, "evidence": null, "answer": [], "wrong": []}
+{"id": "none-chart-2023", "question": "How many hours of unplanned downtime did Bergen have in 2023?", "file": null, "evidence": null, "answer": [], "wrong": []}

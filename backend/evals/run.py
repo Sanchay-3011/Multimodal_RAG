@@ -1,7 +1,9 @@
 """Run the golden questions: python -m evals.run [--answers documents|tables|mixed|all] [--routes]
+                                                    [--captions]
 
 Search is scored locally and costs nothing. --answers also asks Groq and spaces the
-requests out to stay under its per-minute limits.
+requests out to stay under its per-minute limits. --captions pays once to describe the
+pictures of the corpus. Until then, questions about images are skipped.
 """
 
 import argparse
@@ -23,7 +25,6 @@ from app.generation.answer import Citation, Done, SourceKind, SqlFailed
 from app.generation.citations import Text
 from app.ingestion.parse import DocumentParser, ParserConfig
 from app.ingestion.upload import accept_upload
-from app.llm.caption import Captioner
 from app.llm.embeddings import Embedder
 from app.llm.groq import LlmError
 from app.retrieval.tables import TableAnswer
@@ -33,6 +34,7 @@ from app.storage.db import connect
 from app.storage.file_store import FileStore
 from app.storage.vectors import Passage, SearchMode
 from app.worker import Worker, create_recording_reader
+from evals.captions import SavedCaptioner
 
 HERE = Path(__file__).parent
 WORKSPACE = "evals"
@@ -52,6 +54,16 @@ class Golden:
     evidence: str | None
     answer: list[str]  # patterns that must all appear
     wrong: list[str]  # patterns that must not appear, such as a similar product's value
+    at: int | None = None  # the second of the recording that holds the answer
+
+    def is_in(self, passage: Passage) -> bool:
+        """Whether this is the right place, and for a recording also the right time."""
+        if passage.file_name != self.file:
+            return False
+        if self.at is None:
+            return True
+        start, end = passage.start_ms, passage.end_ms
+        return start is not None and end is not None and start <= self.at * 1000 < end
 
 
 @dataclass(frozen=True)
@@ -66,10 +78,15 @@ class GoldenTable:
 @dataclass(frozen=True)
 class Reply:
     text: str
-    files: set[str]
+    passages: list[Passage]
     result: TableAnswer | None
     status: str
     route: str
+
+    @property
+    def files(self) -> set[str]:
+        names = {item.file_name for item in self.passages}
+        return names | {item.file_name for item in (self.result.tables if self.result else [])}
 
 
 def load_tables(name: str) -> list[GoldenTable]:
@@ -82,8 +99,8 @@ def load_golden() -> list[Golden]:
     return [Golden(**json.loads(line)) for line in lines]
 
 
-def ingest(settings: Settings) -> None:
-    """Send the corpus through the real upload and worker code."""
+def ingest(settings: Settings, ask_captions: bool) -> set[str]:
+    """Send the corpus through the real upload and worker code. Returns the files left out."""
     embedder = Embedder(settings.embedding_model)
     parser = DocumentParser(
         ParserConfig(
@@ -99,7 +116,9 @@ def ingest(settings: Settings) -> None:
         parser,
         embedder,
         create_vector_store(settings, embedder),
-        Captioner(settings.groq_api_key, settings.vlm_model),
+        SavedCaptioner(
+            settings.groq_api_key, settings.vlm_model, HERE / "captions.json", ask_captions
+        ),
         create_recording_reader(settings),
     )
     worker.prepare()
@@ -112,12 +131,16 @@ def ingest(settings: Settings) -> None:
             pass
     finally:
         parser.close()
+    left_out = set()
     with connect(settings.db_path) as conn:
         for item in metadata.list_files(conn, WORKSPACE):
             job = metadata.latest_job(conn, WORKSPACE, item.id)
-            if job.state != "ready":
-                raise SystemExit(f"{item.file_name}: {job.state}")
-            print(f"  {item.file_name}: {item.chunk_count} chunks")
+            if job.error_code == "no_caption":
+                left_out.add(item.file_name)
+            elif job.state != "ready":
+                raise SystemExit(f"{item.file_name}: {job.error_message or job.state}")
+            print(f"  {item.file_name}: {item.chunk_count or 0} chunks {' '.join(item.notes)}")
+    return left_out
 
 
 def _squash(text: str) -> str:
@@ -125,7 +148,7 @@ def _squash(text: str) -> str:
 
 
 def score_search(services: Services, golden: list[Golden], limit: int) -> None:
-    answerable = [item for item in golden if item.evidence]
+    answerable = [item for item in golden if item.file]
     print(f"\nSearch, {len(answerable)} answerable questions")
     print(f"{'setup':<17}{'recall@1':>9}{f'recall@{limit}':>10}{'MRR':>7}{'ms':>6}  missed")
     for name, mode, rerank in SETUPS:
@@ -140,8 +163,7 @@ def score_search(services: Services, golden: list[Golden], limit: int) -> None:
             hits = [
                 rank
                 for rank, passage in enumerate(found, start=1)
-                if passage.file_name == item.file
-                and _squash(item.evidence or "") in _squash(passage.text)
+                if item.is_in(passage) and _squash(item.evidence or "") in _squash(passage.text)
             ]
             ranks.append(hits[0] if hits else None)
         missed = [item.id for item, rank in zip(answerable, ranks, strict=True) if rank is None]
@@ -177,13 +199,16 @@ async def score_answers(services: Services, golden: list[Golden], pause: float) 
         else:
             right = reply.status == "answered" and _matches(reply.text, item.answer, item.wrong)
             correct += right
-            cited += item.file in reply.files
-            good = right and item.file in reply.files
+            placed = any(item.is_in(passage) for passage in reply.passages)
+            cited += placed
+            good = right and placed
         print(
             f"{'ok  ' if good else 'FAIL'} {item.id} [{reply.status}] {_squash(reply.text)[:160]}"
         )
+        if strange := unsupported_numbers(item.question, reply):
+            print(f"       check by hand, not in the cited text: {', '.join(strange)}")
     print(f"\ncorrect answers   {correct}/{answerable}")
-    print(f"right file cited  {cited}/{answerable}")
+    print(f"right place cited {cited}/{answerable}")
     print(f"correct refusals  {refused}/{len(golden) - answerable}")
 
 
@@ -215,6 +240,8 @@ async def score_mixed_answers(services: Services, golden: list[GoldenTable], pau
         cited += set(item.files) <= reply.files
         print(f"{'ok  ' if good else 'FAIL'} {item.id} [{reply.route}] {_squash(reply.text)[:300]}")
         print(f"       cited {', '.join(sorted(reply.files))}")
+        if strange := unsupported_numbers(item.question, reply):
+            print(f"       check by hand, not in the cited text: {', '.join(strange)}")
     print(f"\ncorrect answers       {correct}/{len(golden)}")
     print(f"all files cited       {cited}/{len(golden)}")
 
@@ -244,8 +271,29 @@ async def score_table_answers(services: Services, golden: list[GoldenTable], pau
     print(f"correct refusals     {refused}/{len(golden) - answerable}")
 
 
+def unsupported_numbers(question: str, reply: Reply) -> list[str]:
+    """Numbers in the answer that no cited source holds. A cheap sign of an invented fact.
+
+    A number read from a picture shows up here too, so a hit needs a look, not a fix.
+    """
+    sources = [question, *(item.indexed_text for item in reply.passages)]
+    if reply.result:
+        sources.append(json.dumps(reply.result.result.rows, default=str))
+    known = set(_numbers(" ".join(sources)))
+    answer = re.sub(r"\[\d+\]", "", reply.text)
+    return [number for number in dict.fromkeys(_numbers(answer)) if number not in known]
+
+
+def _numbers(text: str) -> list[str]:
+    return re.findall(r"\d+(?:\.\d+)?", _join_thousands(text))
+
+
+def _join_thousands(text: str) -> str:
+    return re.sub(r"(?<=\d)[,\s](?=\d{3}\b)", "", text)  # 1,234 and 1 234 count as 1234
+
+
 def _matches(text: str, wanted: list[str], unwanted: list[str]) -> bool:
-    text = re.sub(r"(?<=\d)[,\s](?=\d{3}\b)", "", text)  # 1,234 and 1 234 count as 1234
+    text = _join_thousands(text)
     return all(re.search(pattern, text, re.IGNORECASE) for pattern in wanted) and not any(
         re.search(pattern, text, re.IGNORECASE) for pattern in unwanted
     )
@@ -263,23 +311,23 @@ async def _ask(
                 raise SystemExit(f"stopped at {name}: {exc.message}") from exc
             await asyncio.sleep((exc.retry_after or 30) + 1)
         except SqlFailed:
-            return Reply("", set(), None, "sql_failed", "sql")
+            return Reply("", [], None, "sql_failed", "sql")
 
 
 async def _ask_once(services: Services, question: str, source: SourceKind) -> Reply:
     text = ""
-    files: set[str] = set()
+    passages: list[Passage] = []
     result: TableAnswer | None = None
     async for event in services.answerer.answer(WORKSPACE, question, [], source):
         match event:
             case Text(piece):
                 text += piece
             case Citation(_, TableAnswer() as result):
-                files |= {table.file_name for table in result.tables}
+                pass
             case Citation(_, Passage() as passage):
-                files.add(passage.file_name)
+                passages.append(passage)
             case Done():
-                return Reply(text, files, result, event.status, event.route)
+                return Reply(text, passages, result, event.status, event.route)
     raise RuntimeError("the answer never finished")
 
 
@@ -291,6 +339,9 @@ async def main() -> None:
         help="also ask Groq (uses quota)",
     )
     arguments.add_argument("--routes", action="store_true", help="also check the router")
+    arguments.add_argument(
+        "--captions", action="store_true", help="describe new corpus pictures (uses quota)"
+    )
     arguments.add_argument("--only", default="", help="ask only questions whose ID matches this")
     arguments.add_argument("--pause", type=float, default=25, help="seconds between questions")
     options = arguments.parse_args()
@@ -306,7 +357,10 @@ async def main() -> None:
         settings = Settings(data_dir=Path(data_dir), qdrant_collection=f"evals_{uuid.uuid4().hex}")
         print(f"embedding {settings.embedding_model}\nreranker  {settings.reranker_model}")
         try:
-            ingest(settings)
+            left_out = ingest(settings, options.captions)
+            if left_out:
+                golden = [item for item in golden if item.file not in left_out]
+                print(f"no descriptions saved, so skipped: {', '.join(sorted(left_out))}")
             services = create_services(settings)
             if any(item.file for item in golden):
                 score_search(services, golden, settings.answer_passages)

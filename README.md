@@ -3,7 +3,8 @@
 Upload structured and unstructured files, then ask questions about them with cited answers.
 The full design is in [CLAUDE.md](CLAUDE.md).
 
-**Status: Phase 7.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
+**Status: all 8 phases are built.** The checks that need real Groq answers are still open, see
+[GROQ_CHECKS.md](GROQ_CHECKS.md). Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
 answers with checked citations. Ask about CSV, Excel, Parquet and JSON files, and get answers
 worked out with SQL, together with the query and its result. A router picks documents, tables or
 both for each question. Ask about PNG, JPEG, WebP and GIF images, and figures inside documents: a
@@ -88,10 +89,11 @@ worker dies mid-job, the job is picked up again about 30 seconds later, up to 3 
 
 ```bash
 cd backend
-uv run pytest                    # tests of the vector store are skipped if Qdrant is off
+uv run pytest                    # skips vector store tests without Qdrant, and video tests without ffmpeg
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests evals
 uv run python -m evals.run       # search quality on the golden questions, free
 uv run python -m evals.run --answers all    # also answers, uses Groq quota (or: documents, tables, mixed)
+uv run python -m evals.run --captions       # describe new test pictures once, uses Groq quota
 cd ../frontend
 npm test && npm run lint && npm run build
 ```

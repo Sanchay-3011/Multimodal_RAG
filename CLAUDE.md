@@ -70,7 +70,12 @@ docker-compose.yml  # qdrant
 - Prepend the document title and heading path to the chunk text before embedding. Docling puts all PDF headings on one level unless `heading_hierarchy_options` is on. Without it, chunks lose which product or part they belong to, and answers mix them up.
 - Never split a table across chunks without repeating its header row.
 - Tables inside documents: index as Markdown. If a table is clean and has 10+ rows, also load it into DuckDB, if every column has a heading.
-- Extract embedded figures and send them through the image path, linked to their page.
+- Extract embedded figures and send them through the image path, linked to their page. Skip small ones (logos, icons) and repeats, up to `MAX_FIGURES` per document. If captioning fails, the document is still indexed and a note on the file says what is missing.
+
+**Images**
+- Store each image as an upright RGB JPEG of at most 1,536 pixels a side, on white if it was transparent. Read its text with RapidOCR in the parser's child process.
+- Captions are saved in SQLite by image hash and model, so a retry doesn't pay for them again. An uploaded image without a caption fails its job.
+- Groq allows 3 images per request and counts each as 2,048 tokens. Send at most `ANSWER_IMAGES`, and if the request is still too large, answer from the captions.
 
 **Structured**
 - Normalize column names to snake_case and keep a map to the originals.

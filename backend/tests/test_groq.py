@@ -125,3 +125,19 @@ def test_structured_reply_that_breaks_the_schema() -> None:
     with pytest.raises(LlmError) as caught:
         asyncio.run(client(lambda _: plain('{"sql": 5}')).structured("m", ASK, SqlPlan))
     assert caught.value.code == "llm_failed"
+
+
+def test_images_are_sent_with_the_text() -> None:
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return reply("stop")
+
+    asyncio.run(client(handler).complete("m", [Message("user", "What?", (b"abc",))]))
+    [message] = sent[0]["messages"]
+    assert message["content"] == [
+        {"type": "text", "text": "What?"},
+        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,YWJj"}},
+    ]
+    assert failure(lambda _: httpx.Response(413, json={})).code == "too_large"

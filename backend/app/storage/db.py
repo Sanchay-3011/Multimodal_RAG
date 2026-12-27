@@ -4,6 +4,18 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+
+def _retry_unsupported(*extensions: str) -> str:
+    """Queue files again that were uploaded before their type was supported."""
+    return f"""
+    UPDATE jobs SET state = 'queued', attempts = 0, started_at = NULL, finished_at = NULL,
+                    error_code = NULL, error_message = NULL
+      WHERE state = 'failed' AND error_code = 'not_supported_yet'
+        AND rowid = (SELECT max(newer.rowid) FROM jobs newer WHERE newer.file_id = jobs.file_id)
+        AND file_id IN (SELECT id FROM files WHERE extension IN {extensions})
+    """  # noqa: S608
+
+
 _VERSION_1 = (
     """
     CREATE TABLE files (
@@ -56,18 +68,27 @@ _VERSION_3 = (
     "ALTER TABLE files ADD COLUMN tables_file TEXT",
     "ALTER TABLE files ADD COLUMN tables TEXT",
     # Structured files uploaded before they were supported can be loaded now.
+    _retry_unsupported("csv", "xlsx", "json", "parquet"),
+)
+
+_VERSION_4 = (
+    "ALTER TABLE files ADD COLUMN images_prefix TEXT",
+    "ALTER TABLE files ADD COLUMN notes TEXT",
+    # Captions cost quota, so a retry of the same file reuses them.
     """
-    UPDATE jobs SET state = 'queued', attempts = 0, started_at = NULL, finished_at = NULL,
-                    error_code = NULL, error_message = NULL
-      WHERE state = 'failed' AND error_code = 'not_supported_yet'
-        AND rowid = (SELECT max(newer.rowid) FROM jobs newer WHERE newer.file_id = jobs.file_id)
-        AND file_id IN
-          (SELECT id FROM files WHERE extension IN ('csv', 'xlsx', 'json', 'parquet'))
+    CREATE TABLE captions (
+      file_id    TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+      image_hash TEXT NOT NULL,
+      model      TEXT NOT NULL,
+      caption    TEXT NOT NULL,
+      PRIMARY KEY (file_id, image_hash, model)
+    )
     """,
+    _retry_unsupported("png", "jpg", "jpeg", "webp", "gif"),
 )
 
 # Entry N upgrades the database from version N to N + 1.
-_MIGRATIONS = (_VERSION_1, _VERSION_2, _VERSION_3)
+_MIGRATIONS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4)
 SCHEMA_VERSION = len(_MIGRATIONS)
 
 

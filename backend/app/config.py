@@ -21,16 +21,19 @@ class Settings(BaseSettings):
     llm_rewrite_model: str
     llm_sql_model: str
     llm_router_model: str
+    vlm_model: str
     groq_api_key: SecretStr | None = None
 
     qdrant_url: str = "http://127.0.0.1:6333"
     qdrant_collection: str = "chunks"
 
     max_pages: int = Field(default=500, gt=0)
+    max_figures: int = Field(default=10, ge=0)
     parse_timeout_seconds: float = Field(default=900.0, gt=0)
     chunk_max_tokens: int = Field(default=512, gt=0)
     search_candidates: int = Field(default=30, gt=0)
     answer_passages: int = Field(default=6, gt=0)
+    answer_images: int = Field(default=2, ge=0, le=3)
     sql_tables: int = Field(default=4, gt=0)
     sql_timeout_seconds: float = Field(default=10.0, gt=0)
     sql_memory_mb: int = Field(default=1024, gt=0)

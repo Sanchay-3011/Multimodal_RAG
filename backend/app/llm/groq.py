@@ -1,5 +1,6 @@
 """The only place that talks to Groq."""
 
+import base64
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -7,7 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 import groq
-from groq.types.chat import ChatCompletionMessageParam
+from groq.types.chat import ChatCompletionContentPartParam, ChatCompletionMessageParam
 from pydantic import BaseModel, SecretStr, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ class LlmError(Exception):
 class Message:
     role: Literal["system", "user", "assistant"]
     content: str
+    images: tuple[bytes, ...] = ()  # JPEG, for a user message
 
 
 @dataclass(frozen=True)
@@ -156,6 +158,12 @@ def _log_call(model: str, usage: Usage, finish_reason: str | None, started: floa
 
 
 def _param(message: Message) -> ChatCompletionMessageParam:
+    if message.images:
+        parts: list[ChatCompletionContentPartParam] = [{"type": "text", "text": message.content}]
+        for image in message.images:
+            url = f"data:image/jpeg;base64,{base64.b64encode(image).decode()}"
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+        return {"role": "user", "content": parts}
     if message.role == "system":
         return {"role": "system", "content": message.content}
     if message.role == "user":
@@ -170,6 +178,8 @@ def _translate(exc: groq.APIError) -> LlmError:
         return LlmError("rate_limited", f"Groq's rate limit is reached. {wait}", seconds)
     if isinstance(exc, groq.AuthenticationError | groq.PermissionDeniedError):
         return LlmError("llm_auth_failed", "Groq rejected the API key. Check GROQ_API_KEY.")
+    if isinstance(exc, groq.APIStatusError) and exc.status_code == 413:
+        return LlmError("too_large", "The question and its evidence are too long for Groq.")
     if isinstance(exc, groq.APIConnectionError):
         return LlmError("llm_unreachable", "Groq could not be reached. Check the connection.")
     logger.error("groq request failed: %s", exc)

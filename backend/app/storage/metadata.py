@@ -4,7 +4,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, cast
 
 from pydantic import TypeAdapter
@@ -45,6 +45,8 @@ class FileRecord:
     chunk_count: int | None = None
     tables_file: str | None = None
     tables: list[TableInfo] | None = None
+    images_prefix: str | None = None
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,8 @@ def _file(row: sqlite3.Row) -> FileRecord:
         chunk_count=row["chunk_count"],
         tables_file=row["tables_file"],
         tables=_TABLES.validate_json(row["tables"]) if row["tables"] else None,
+        images_prefix=row["images_prefix"],
+        notes=json.loads(row["notes"]) if row["notes"] else [],
     )
 
 
@@ -115,7 +119,8 @@ def rename_for_retry(
 ) -> None:
     conn.execute(
         "UPDATE files SET file_name = ?, extension = ?, detected_type = NULL,"
-        " page_count = NULL, chunk_count = NULL, tables_file = NULL, tables = NULL"
+        " page_count = NULL, chunk_count = NULL, tables_file = NULL, tables = NULL,"
+        " images_prefix = NULL, notes = NULL"
         " WHERE workspace_id = ? AND id = ?",
         (file_name, extension, workspace_id, file_id),
     )
@@ -168,9 +173,13 @@ def file_exists(conn: sqlite3.Connection, file_id: str) -> bool:
     return conn.execute("SELECT 1 FROM files WHERE id = ?", (file_id,)).fetchone() is not None
 
 
-def tables_file_in_use(conn: sqlite3.Connection, name: str) -> bool:
+def derived_file_in_use(conn: sqlite3.Connection, name: str) -> bool:
     """Internal cleanup check, not reachable from the API."""
-    row = conn.execute("SELECT 1 FROM files WHERE tables_file = ?", (name,)).fetchone()
+    row = conn.execute(
+        "SELECT 1 FROM files WHERE id = ?1"
+        " AND (tables_file = ?2 OR substr(?2, 1, length(images_prefix)) = images_prefix)",
+        (name.split(".")[0], name),
+    ).fetchone()
     return row is not None
 
 
@@ -252,6 +261,8 @@ def mark_ready(
     chunk_count: int,
     tables_file: str | None = None,
     tables: list[TableInfo] | None = None,
+    images_prefix: str | None = None,
+    notes: list[str] | None = None,
 ) -> bool:
     """Finish a job. Returns False if this worker no longer owns it."""
     cursor = conn.execute(
@@ -264,17 +275,38 @@ def mark_ready(
         return False
     conn.execute(
         "UPDATE files SET detected_type = ?, page_count = ?, chunk_count = ?,"
-        " tables_file = ?, tables = ? WHERE id = ?",
+        " tables_file = ?, tables = ?, images_prefix = ?, notes = ? WHERE id = ?",
         (
             detected_type,
             page_count,
             chunk_count,
             tables_file,
             _TABLES.dump_json(tables).decode() if tables else None,
+            images_prefix,
+            json.dumps(notes) if notes else None,
             job.file_id,
         ),
     )
     return True
+
+
+def get_caption(conn: sqlite3.Connection, file_id: str, image: str, model: str) -> str | None:
+    row = conn.execute(
+        "SELECT caption FROM captions WHERE file_id = ? AND image_hash = ? AND model = ?",
+        (file_id, image, model),
+    ).fetchone()
+    return row["caption"] if row else None
+
+
+def save_caption(
+    conn: sqlite3.Connection, job: ClaimedJob, image: str, model: str, caption: str
+) -> None:
+    """Keep a caption for retries, if the file still exists and this worker owns the job."""
+    conn.execute(
+        "INSERT OR REPLACE INTO captions (file_id, image_hash, model, caption)"
+        " SELECT file_id, ?, ?, ? FROM jobs WHERE id = ? AND claim_token = ?",
+        (image, model, caption, job.job_id, job.claim_token),
+    )
 
 
 def mark_failed(conn: sqlite3.Connection, job: ClaimedJob, code: str, message: str) -> bool:

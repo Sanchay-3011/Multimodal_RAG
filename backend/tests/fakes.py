@@ -2,7 +2,7 @@
 
 import os
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
@@ -10,11 +10,13 @@ from typing import Any
 from docling_core.transforms.chunker.tokenizer.base import BaseTokenizer
 from pydantic import BaseModel
 
-from app.ingestion.document import Chunk, Modality, ParsedDocument
+from app.ingestion.document import DOCUMENT_MODALITIES, Chunk, Modality, ParsedDocument
+from app.ingestion.images import IMAGE_TYPES
 from app.ingestion.parse import DocumentParser, ParserConfig, _LazyReader, _read, _Request
 from app.ingestion.tables import TABLE_TYPES
+from app.llm.caption import Captioner
 from app.llm.embeddings import Embedder
-from app.llm.groq import GroqClient, Message, Usage
+from app.llm.groq import GroqClient, LlmError, Message, Usage
 from app.llm.rerank import Reranker
 from app.storage.vectors import IndexUnavailable, Passage, SearchMode, VectorStore
 
@@ -66,9 +68,11 @@ class FakeParser(DocumentParser):
     def __init__(self) -> None:
         super().__init__(ParserConfig("fake", 50, 10), 1)
 
-    def parse(self, path: Path, kind: str, file_name: str, tables_path: Path) -> ParsedDocument:
-        if kind in TABLE_TYPES:
-            request = _Request(path, kind, file_name, tables_path)
+    def parse(
+        self, path: Path, kind: str, file_name: str, tables_path: Path, images_path: Path
+    ) -> ParsedDocument:
+        if kind in TABLE_TYPES | IMAGE_TYPES:
+            request = _Request(path, kind, file_name, tables_path, images_path)
             return _read(request, _LazyReader(self._config))
         lines = path.read_text(encoding="utf-8").splitlines()
         return ParsedDocument([Chunk(i, line, [], None, None) for i, line in enumerate(lines)], 1)
@@ -104,6 +108,7 @@ class FakeVectors(VectorStore):
             Passage(
                 chunk_id=f"{file_id}-{chunk.index}",
                 table_index=chunk.table_index,
+                image=chunk.image,
                 file_id=file_id,
                 file_name=file_name,
                 text=chunk.text,
@@ -127,11 +132,11 @@ class FakeVectors(VectorStore):
         embedding: list[float],
         limit: int,
         mode: SearchMode = "hybrid",
-        modality: Modality = "text",
+        modalities: tuple[Modality, ...] = DOCUMENT_MODALITIES,
     ) -> list[Passage]:
         self._check()
         found = [p for (ws, _), stored in self.files.items() if ws == workspace_id for p in stored]
-        return [p for p in found if self.modalities.get(p.chunk_id, "text") == modality][:limit]
+        return [p for p in found if self.modalities.get(p.chunk_id, "text") in modalities][:limit]
 
 
 class FakeLlm(GroqClient):
@@ -161,6 +166,24 @@ class FakeLlm(GroqClient):
             raise scripted
         assert isinstance(scripted, reply)
         return scripted, Usage(100, 10)
+
+
+class FakeCaptioner(Captioner):
+    """Says what it is told to, and stops when it has no captions left."""
+
+    def __init__(self) -> None:
+        super().__init__(None, "vision-model")
+        self.captions = ["a red pump"] * 10
+        self.asked = 0
+
+    def describe(self, paths: list[Path], done: Callable[[int, str], None]) -> LlmError | None:
+        for position, path in enumerate(paths):
+            assert path.exists()
+            self.asked += 1
+            if not self.captions:
+                return LlmError("rate_limited", "Groq's rate limit is reached.", 900)
+            done(position, self.captions.pop(0))
+        return None
 
 
 # Replacements for the parser's child process. They must be importable by name.

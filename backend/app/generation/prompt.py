@@ -1,6 +1,7 @@
 import json
 from collections.abc import Sequence
 
+from app.generation.evidence import Images
 from app.llm.groq import Message
 from app.prompts import load_prompt
 from app.retrieval.tables import Table, TableAnswer, table_cards
@@ -23,14 +24,16 @@ def rewrite_messages(question: str, history: list[Message]) -> list[Message]:
     return [Message("system", load_prompt("rewrite")), Message("user", content)]
 
 
-def answer_messages(question: str, passages: list[Passage]) -> list[Message]:
+def answer_messages(
+    question: str, passages: list[Passage], images: Images | None = None
+) -> list[Message]:
     """Passages are JSON strings, so their text can't close its own delimiters."""
     lines = [
-        json.dumps({"passage": number, **_passage(item)}, ensure_ascii=False)
+        json.dumps({"passage": number, **_passage(item, images)}, ensure_ascii=False)
         for number, item in enumerate(passages, start=1)
     ]
     content = "Passages (JSON, one per line):\n" + "\n".join(lines) + f"\n\nQuestion:\n{question}"
-    return [Message("system", load_prompt("answer")), Message("user", content)]
+    return [Message("system", load_prompt("answer")), _with_images(content, images)]
 
 
 def sql_messages(
@@ -58,20 +61,20 @@ def table_answer_messages(question: str, answer: TableAnswer) -> list[Message]:
 
 
 def combined_answer_messages(
-    question: str, sources: Sequence[Passage | TableAnswer]
+    question: str, sources: Sequence[Passage | TableAnswer], images: Images | None = None
 ) -> list[Message]:
     lines = [
         json.dumps(
             {
                 "source": number,
-                **(_passage(item) if isinstance(item, Passage) else _result(item)),
+                **(_passage(item, images) if isinstance(item, Passage) else _result(item)),
             },
             ensure_ascii=False,
         )
         for number, item in enumerate(sources, start=1)
     ]
     content = "Sources (JSON, one per line):\n" + "\n".join(lines) + f"\n\nQuestion:\n{question}"
-    return [Message("system", load_prompt("combined_answer")), Message("user", content)]
+    return [Message("system", load_prompt("combined_answer")), _with_images(content, images)]
 
 
 def route_messages(
@@ -99,8 +102,14 @@ def route_messages(
     return [Message("system", load_prompt("route")), Message("user", content)]
 
 
-def _passage(item: Passage) -> dict[str, object]:
+def _with_images(content: str, images: Images | None) -> Message:
+    return Message("user", content, tuple((images or {}).values()))
+
+
+def _passage(item: Passage, images: Images | None = None) -> dict[str, object]:
+    attached = list(images or {})
     return {
+        **({"attached_image": attached.index(item.image) + 1} if item.image in attached else {}),
         "file": item.file_name,
         "section": " > ".join(item.heading_path),
         "text": item.text,

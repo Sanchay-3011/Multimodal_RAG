@@ -23,6 +23,7 @@ from app.generation.answer import Citation, Done, SourceKind, SqlFailed
 from app.generation.citations import Text
 from app.ingestion.parse import DocumentParser, ParserConfig
 from app.ingestion.upload import accept_upload
+from app.llm.caption import Captioner
 from app.llm.embeddings import Embedder
 from app.llm.groq import LlmError
 from app.retrieval.tables import TableAnswer
@@ -85,10 +86,21 @@ def ingest(settings: Settings) -> None:
     """Send the corpus through the real upload and worker code."""
     embedder = Embedder(settings.embedding_model)
     parser = DocumentParser(
-        ParserConfig(settings.embedding_model, settings.chunk_max_tokens, settings.max_pages),
+        ParserConfig(
+            settings.embedding_model,
+            settings.chunk_max_tokens,
+            settings.max_pages,
+            settings.max_figures,
+        ),
         settings.parse_timeout_seconds,
     )
-    worker = Worker(settings, parser, embedder, create_vector_store(settings, embedder))
+    worker = Worker(
+        settings,
+        parser,
+        embedder,
+        create_vector_store(settings, embedder),
+        Captioner(settings.groq_api_key, settings.vlm_model),
+    )
     worker.prepare()
     store = FileStore(settings.data_dir)
     for path in sorted((HERE / "corpus").iterdir()):
@@ -144,7 +156,7 @@ def score_table_search(services: Services, golden: list[GoldenTable], limit: int
     answerable = [item for item in golden if item.files]
     missed = []
     for item in answerable:
-        found = services.searcher.search(WORKSPACE, item.question, limit, modality="table")
+        found = services.searcher.search(WORKSPACE, item.question, limit, modalities=("table",))
         if not set(item.files) <= {card.file_name for card in found}:
             missed.append(item.id)
     print(f"\nTable search, {len(answerable)} answerable questions")

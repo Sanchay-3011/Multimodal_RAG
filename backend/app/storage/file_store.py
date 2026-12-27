@@ -16,11 +16,13 @@ class FileStore:
         self._incoming = data_dir / "incoming"
         self._raw = data_dir / "raw"
         self._tables = data_dir / "tables"
+        self._images = data_dir / "images"
 
     def create_dirs(self) -> None:
         self._incoming.mkdir(parents=True, exist_ok=True)
         self._raw.mkdir(parents=True, exist_ok=True)
         self._tables.mkdir(parents=True, exist_ok=True)
+        self._images.mkdir(parents=True, exist_ok=True)
 
     def new_incoming_path(self) -> Path:
         return self._incoming / f"{uuid.uuid4()}.part"
@@ -31,17 +33,20 @@ class FileStore:
     def tables_path(self, name: str) -> Path:
         return self._tables / name
 
-    def delete_tables(self, prefix: str) -> None:
-        """Delete DuckDB files, and their temporary files, whose name starts with this.
+    def images_path(self, name: str) -> Path:
+        return self._images / name
+
+    def delete_derived(self, prefix: str) -> None:
+        """Delete the table and image files whose name starts with this.
 
         A name is the file ID and the claim token of the job that made it. Each job makes
         its own, because Windows can't replace a file that a query has open.
         """
-        for path in self._tables.glob(f"{prefix}*"):
+        for path in [*self._tables.glob(f"{prefix}*"), *self._images.glob(f"{prefix}*")]:
             try:
                 path.unlink(missing_ok=True)
             except PermissionError:
-                logger.warning("table file is in use, leaving it for cleanup %s", path.name)
+                logger.warning("file is in use, leaving it for cleanup %s", path.name)
 
     def publish(self, incoming: Path, file_id: str) -> None:
         """Move a finished upload into place atomically."""
@@ -61,12 +66,13 @@ class FileStore:
     def remove_orphans(
         self, is_known: Callable[[str], bool], is_current: Callable[[str], bool]
     ) -> int:
-        """Remove old partial uploads, and raw and table files the database doesn't know."""
+        """Remove old partial uploads, and stored files the database doesn't know."""
         cutoff = time.time() - ORPHAN_AGE_SECONDS
         candidates = [
             *self._incoming.iterdir(),
             *(path for path in self._raw.iterdir() if not is_known(path.name)),
             *(path for path in self._tables.iterdir() if not is_current(path.name)),
+            *(path for path in self._images.iterdir() if not is_current(path.name)),
         ]
         removed = 0
         for path in candidates:

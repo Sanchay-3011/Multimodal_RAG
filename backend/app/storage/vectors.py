@@ -3,7 +3,7 @@
 import logging
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Literal
@@ -11,7 +11,7 @@ from typing import Literal
 from qdrant_client import QdrantClient, models
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
-from app.ingestion.document import Chunk, Modality
+from app.ingestion.document import DOCUMENT_MODALITIES, Chunk, Modality
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ class EmbeddingModelMismatch(Exception):
 class Passage:
     chunk_id: str
     table_index: int | None
+    image: str | None
     file_id: str
     file_name: str
     text: str
@@ -158,6 +159,7 @@ class VectorStore:
                     "heading_path": chunk.heading_path,
                     "chunk_index": chunk.index,
                     "table_index": chunk.table_index,
+                    "image_path": chunk.image,
                     "text": chunk.text,
                     _TEXT: chunk.indexed_text(file_name),
                 },
@@ -193,11 +195,11 @@ class VectorStore:
         embedding: list[float],
         limit: int,
         mode: SearchMode = "hybrid",
-        modality: Modality = "text",
+        modalities: tuple[Modality, ...] = DOCUMENT_MODALITIES,
     ) -> list[Passage]:
         self.prepare()
         scope = models.Filter(
-            must=[_equals("workspace_id", workspace_id), _equals("modality", modality)]
+            must=[_equals("workspace_id", workspace_id), _one_of("modality", modalities)]
         )
         dense = models.Prefetch(query=embedding, using=_DENSE, filter=scope, limit=limit)
         keywords = models.Prefetch(
@@ -224,6 +226,10 @@ def _equals(key: str, value: str) -> models.FieldCondition:
     return models.FieldCondition(key=key, match=models.MatchValue(value=value))
 
 
+def _one_of(key: str, values: Sequence[str]) -> models.FieldCondition:
+    return models.FieldCondition(key=key, match=models.MatchAny(any=list(values)))
+
+
 def _file_filter(workspace_id: str, file_id: str) -> list[models.Condition]:
     return [_equals("workspace_id", workspace_id), _equals("file_id", file_id)]
 
@@ -232,7 +238,8 @@ def _passage(point: models.ScoredPoint) -> Passage:
     payload = point.payload or {}
     return Passage(
         chunk_id=str(point.id),
-        table_index=payload["table_index"],
+        table_index=payload.get("table_index"),
+        image=payload.get("image_path"),
         file_id=payload["file_id"],
         file_name=payload["file_name"],
         text=payload["text"],

@@ -46,7 +46,7 @@ class TableSearcher:
 
     def find(self, workspace_id: str, question: str) -> list[Table]:
         """Find the best tables. Blocking, so call it from a worker thread."""
-        cards = self._searcher.search(workspace_id, question, self._limit, modality="table")
+        cards = self._searcher.search(workspace_id, question, self._limit, modalities=("table",))
         tables: list[Table] = []
         with connect(self._db_path) as conn:
             for card in cards:

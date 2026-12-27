@@ -3,6 +3,7 @@
 import io
 import zipfile
 
+WAV = b"RIFF\x10\x00\x00\x00WAVEfmt "
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 
@@ -46,7 +47,7 @@ VALID: list[tuple[str, bytes, str]] = [
     ("a.webm", b"\x1a\x45\xdf\xa3\x00webm", "webm"),
     ("tagged.mp3", b"ID3\x04\x00\x00", "mp3"),
     ("bare.mp3", b"\xff\xfb\x90\x00" + b"\x00" * 16, "mp3"),
-    ("a.wav", b"RIFF\x10\x00\x00\x00WAVEfmt ", "wav"),
+    ("a.wav", WAV, "wav"),
     ("a.flac", b"fLaC\x00\x00", "flac"),
     ("a.ogg", b"OggS\x00\x02", "ogg"),
 ]

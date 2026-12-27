@@ -10,7 +10,7 @@ from app.main import create_app
 from app.retrieval.search import Searcher
 from app.services import Services, create_answerer
 from app.worker import Worker
-from tests.fakes import FakeEmbedder, FakeLlm, FakeParser, FakeReranker, FakeVectors
+from tests.fakes import FakeCaptioner, FakeEmbedder, FakeLlm, FakeParser, FakeReranker, FakeVectors
 
 
 @pytest.fixture
@@ -26,6 +26,7 @@ def settings(tmp_path: Path) -> Settings:
         llm_rewrite_model="rewrite-model",
         llm_sql_model="sql-model",
         llm_router_model="router-model",
+        vlm_model="vision-model",
         groq_api_key=None,
     )
 
@@ -33,6 +34,11 @@ def settings(tmp_path: Path) -> Settings:
 @pytest.fixture
 def vectors() -> FakeVectors:
     return FakeVectors()
+
+
+@pytest.fixture
+def captioner() -> FakeCaptioner:
+    return FakeCaptioner()
 
 
 @pytest.fixture
@@ -59,14 +65,16 @@ def client(settings: Settings, build: Build) -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def worker(settings: Settings, vectors: FakeVectors) -> Worker:
-    worker = make_worker(settings, vectors)
+def worker(settings: Settings, vectors: FakeVectors, captioner: FakeCaptioner) -> Worker:
+    worker = make_worker(settings, vectors, captioner)
     worker.prepare()
     return worker
 
 
-def make_worker(settings: Settings, vectors: FakeVectors) -> Worker:
-    return Worker(settings, FakeParser(), FakeEmbedder(), vectors)
+def make_worker(
+    settings: Settings, vectors: FakeVectors, captioner: FakeCaptioner | None = None
+) -> Worker:
+    return Worker(settings, FakeParser(), FakeEmbedder(), vectors, captioner or FakeCaptioner())
 
 
 def upload(

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from app.config import Settings
 from app.generation.answer import Answerer, Models
+from app.generation.evidence import ImageReader
 from app.llm.embeddings import Embedder
 from app.llm.groq import GroqClient
 from app.llm.rerank import Reranker
@@ -67,4 +68,11 @@ def create_answerer(settings: Settings, searcher: Searcher, llm: GroqClient) -> 
         sql=settings.llm_sql_model,
         router=settings.llm_router_model,
     )
-    return Answerer(searcher, tables, llm, models, settings.answer_passages)
+    return Answerer(
+        searcher,
+        tables,
+        llm,
+        models,
+        settings.answer_passages,
+        ImageReader(FileStore(settings.data_dir), settings.answer_images),
+    )

@@ -104,6 +104,6 @@ def test_tables_and_text_are_searched_apart(store: VectorStore) -> None:
     store.replace_file("ws1", str(uuid.uuid4()), "orders.csv", [card], vectors)
     query = embedder.embed_query("orders")
     assert search(store, "ws1", "orders") == ["orders are great"]
-    [found] = store.search("ws1", "orders", query, 10, modality="table")
+    [found] = store.search("ws1", "orders", query, 10, modalities=("table",))
     assert (found.text, found.table_index) == ("Table orders", 0)
-    assert store.search("ws2", "orders", query, 10, modality="table") == []
+    assert store.search("ws2", "orders", query, 10, modalities=("table",)) == []

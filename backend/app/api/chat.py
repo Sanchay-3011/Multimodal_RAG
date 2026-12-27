@@ -82,6 +82,7 @@ def _citation(source: Passage | TableAnswer) -> dict[str, object]:
             "page_end": source.page_end,
             "heading_path": source.heading_path,
             "quote": source.text,
+            "image": source.image,
         }
     return {
         "kind": "query",

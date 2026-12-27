@@ -8,9 +8,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from app.config import Settings
+from app.ingestion.captions import CaptionStore
 from app.ingestion.detect import ValidationFailed, validate_file
 from app.ingestion.index import index_file
 from app.ingestion.parse import DocumentParser, ParserConfig
+from app.llm.caption import Captioner
 from app.llm.embeddings import Embedder
 from app.services import create_vector_store
 from app.storage import metadata
@@ -29,11 +31,13 @@ class Worker:
         parser: DocumentParser,
         embedder: Embedder,
         vectors: VectorStore,
+        captioner: Captioner,
     ) -> None:
         self._settings = settings
         self._parser = parser
         self._embedder = embedder
         self._vectors = vectors
+        self._captioner = captioner
         self._store = FileStore(settings.data_dir)
         self._lease_ms = int(settings.worker_lease_seconds * 1000)
 
@@ -44,7 +48,7 @@ class Worker:
         with connect(self._settings.db_path) as conn:
             removed = self._store.remove_orphans(
                 lambda name: metadata.file_exists(conn, name),
-                lambda name: metadata.tables_file_in_use(conn, name),
+                lambda name: metadata.derived_file_in_use(conn, name),
             )
         if removed:
             logger.info("removed %d orphaned files", removed)
@@ -91,7 +95,9 @@ class Worker:
                 self._store.raw_path(job.file_id),
                 detected_type,
                 self._store.tables_path(_tables_file(job)),
+                self._store.images_path(_prefix(job)),
                 self._parser,
+                CaptionStore(self._settings.db_path, job, self._captioner),
                 self._embedder,
                 self._vectors,
             )
@@ -123,6 +129,8 @@ class Worker:
                     len(parsed.chunks),
                     _tables_file(job) if parsed.tables else None,
                     parsed.tables,
+                    _prefix(job) if parsed.images else None,
+                    parsed.notes,
                 )
             if owned:
                 logger.info(
@@ -137,7 +145,7 @@ class Worker:
 
     def _fail(self, job: ClaimedJob, code: str, message: str) -> None:
         self._remove_partial_chunks(job)
-        self._store.delete_tables(_tables_prefix(job))
+        self._store.delete_derived(_prefix(job))
         with transaction(self._settings.db_path) as conn:
             owned = metadata.mark_failed(conn, job, code, message)
         if owned:
@@ -158,7 +166,7 @@ class Worker:
     def _discard(self, job: ClaimedJob) -> None:
         """The job was deleted or taken over while we worked, so drop the result."""
         logger.info("job no longer ours job_id=%s file_id=%s", *_ids(job))
-        self._store.delete_tables(_tables_prefix(job))
+        self._store.delete_derived(_prefix(job))
         with connect(self._settings.db_path) as conn:
             exists = metadata.file_exists(conn, job.file_id)
         if not exists:
@@ -188,12 +196,12 @@ class Worker:
             thread.join()
 
 
-def _tables_prefix(job: ClaimedJob) -> str:
+def _prefix(job: ClaimedJob) -> str:
     return f"{job.file_id}.{job.claim_token}"
 
 
 def _tables_file(job: ClaimedJob) -> str:
-    return f"{_tables_prefix(job)}.duckdb"
+    return f"{_prefix(job)}.duckdb"
 
 
 def _ids(job: ClaimedJob) -> tuple[str, str]:
@@ -209,10 +217,21 @@ def main() -> None:
     settings = Settings()
     embedder = Embedder(settings.embedding_model)
     parser = DocumentParser(
-        ParserConfig(settings.embedding_model, settings.chunk_max_tokens, settings.max_pages),
+        ParserConfig(
+            settings.embedding_model,
+            settings.chunk_max_tokens,
+            settings.max_pages,
+            settings.max_figures,
+        ),
         settings.parse_timeout_seconds,
     )
-    worker = Worker(settings, parser, embedder, create_vector_store(settings, embedder))
+    worker = Worker(
+        settings,
+        parser,
+        embedder,
+        create_vector_store(settings, embedder),
+        Captioner(settings.groq_api_key, settings.vlm_model),
+    )
     try:
         worker.prepare()
         worker.run(stop)

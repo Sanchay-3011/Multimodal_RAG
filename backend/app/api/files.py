@@ -4,6 +4,7 @@ work in a thread pool instead of the event loop."""
 import logging
 
 from fastapi import APIRouter, Response, UploadFile
+from fastapi.responses import FileResponse
 
 from app.api.deps import SettingsDep, StoreDep, VectorsDep, WorkspaceId, not_found
 from app.api.schemas import FileList, FileOut, UploadAccepted
@@ -58,6 +59,29 @@ def get_file(workspace_id: WorkspaceId, file_id: str, settings: SettingsDep) -> 
         return FileOut.from_records(file, metadata.latest_job(conn, workspace_id, file_id))
 
 
+@router.get("/{file_id}/images/{name}", response_class=FileResponse)
+def get_image(
+    workspace_id: WorkspaceId,
+    file_id: str,
+    name: str,
+    settings: SettingsDep,
+    store: StoreDep,
+) -> FileResponse:
+    """Serve an uploaded image, or a figure from a document, as a JPEG."""
+    with connect(settings.db_path) as conn:
+        file = metadata.get_file(conn, workspace_id, file_id)
+    if file is None or not file.images_prefix:
+        raise not_found("Image")
+    number = name.removeprefix(f"{file.images_prefix}.").removesuffix(".jpg")
+    # Build the name again from checked parts, so that it can't point anywhere else.
+    if not (number.isascii() and number.isdigit()):
+        raise not_found("Image")
+    path = store.images_path(f"{file.images_prefix}.{int(number)}.jpg")
+    if path.name != name or not path.exists():
+        raise not_found("Image")
+    return FileResponse(path, media_type="image/jpeg")
+
+
 @router.delete("/{file_id}", status_code=204)
 def delete_file(
     workspace_id: WorkspaceId,
@@ -76,7 +100,7 @@ def delete_file(
     if not deleted:
         raise not_found("File")
     store.delete_raw(file_id)
-    store.delete_tables(f"{file_id}.")
+    store.delete_derived(f"{file_id}.")
     try:
         # The worker may have finished indexing between the two deletes above.
         vectors.delete_file(workspace_id, file_id)

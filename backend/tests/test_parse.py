@@ -72,7 +72,7 @@ def test_broken_child_process_fails_one_file(
     parser = DocumentParser(CONFIG, timeout)
     for _ in range(2):  # the second file gets a fresh process
         with pytest.raises(ValidationFailed) as caught:
-            parser.parse(Path("x"), "pdf", "x.pdf", Path("unused"))
+            parser.parse(Path("x"), "pdf", "x.pdf", Path("unused"), Path("unused"))
         assert caught.value.code == code
         assert parser._process is None
 
@@ -90,13 +90,13 @@ def test_tables_load_in_the_child_process(tmp_path: Path) -> None:
     source.write_bytes(b"id,name\n1,Ann\n2,Bo\n")
     parser = DocumentParser(CONFIG, 60)
     try:
-        parsed = parser.parse(source, "csv", "people.csv", target)
+        parsed = parser.parse(source, "csv", "people.csv", target, tmp_path / "img")
         assert parsed.tables and parsed.tables[0].row_count == 2
         assert parsed.chunks[0].modality == "table"
         assert target.exists()
         source.write_bytes(b"id,name\n")
         with pytest.raises(ValidationFailed) as caught:
-            parser.parse(source, "csv", "people.csv", target)
+            parser.parse(source, "csv", "people.csv", target, tmp_path / "img")
         assert caught.value.code == "no_rows"
     finally:
         parser.close()

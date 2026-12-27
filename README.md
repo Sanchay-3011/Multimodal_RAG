@@ -3,17 +3,18 @@
 Upload structured and unstructured files, then ask questions about them with cited answers.
 The full design is in [CLAUDE.md](CLAUDE.md).
 
-**Status: Phase 4.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
+**Status: Phase 5.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
 answers with checked citations. Ask about CSV, Excel, Parquet and JSON files, and get answers
 worked out with SQL, together with the query and its result. A router picks documents, tables or
-both for each question. Images, audio, video and the web interface come in later phases. Images, audio
-and video can be uploaded, but their jobs fail with "can't be searched yet".
+both for each question. Ask about PNG, JPEG, WebP and GIF images, and figures inside documents: a
+vision model describes each one, and the answer model looks at the image itself. Audio, video and
+the web interface come in later phases.
 
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 if needed
 - Docker, for Qdrant
-- A [Groq API key](https://console.groq.com/keys), for chat answers only
+- A [Groq API key](https://console.groq.com/keys), for chat answers and for describing images
 - About 10 GB of free disk space. An NVIDIA GPU is optional but makes search much faster.
 
 ## Run
@@ -35,7 +36,9 @@ Data goes to `~/.multimodal_rag`. Keep it out of OneDrive and similar synced fol
 
 **What leaves your computer:** each question, recent chat history and the few best-matching
 passages go to Groq. For tables, it is the column names, a few sample values per column, and the
-rows of the query result (up to 50). Whole files, embeddings and searches stay local.
+rows of the query result (up to 50). Every image you upload, and up to 10 figures per document, go
+to Groq once to be described, and again when a question is about them. Other whole files, embeddings
+and searches stay local.
 
 There is no authentication. Workspaces keep files apart but do not protect them, so don't
 expose the API beyond your own machine.

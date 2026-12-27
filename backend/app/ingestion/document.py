@@ -1,12 +1,13 @@
 """Plain results of parsing, kept free of heavy imports so the API can use them."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePath
 from typing import Literal
 
 from pydantic import BaseModel
 
-Modality = Literal["text", "table"]
+Modality = Literal["text", "table", "image"]
+DOCUMENT_MODALITIES: tuple[Modality, ...] = ("text", "image")
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,7 @@ class Chunk:
     page_end: int | None
     modality: Modality = "text"
     table_index: int | None = None  # for a table card, which table it describes
+    image: str | None = None  # name of the stored image
 
     def indexed_text(self, file_name: str) -> str:
         """The text that is embedded and searched: title and headings, then the body."""
@@ -64,8 +66,21 @@ class TableInfo(BaseModel):
 
 
 @dataclass(frozen=True)
+class ParsedImage:
+    """An uploaded image, or a figure from a document. The worker adds the caption."""
+
+    name: str
+    text: str  # what OCR could read
+    caption: str = ""  # the caption printed in the document
+    heading_path: list[str] = field(default_factory=list)
+    page: int | None = None
+
+
+@dataclass(frozen=True)
 class ParsedDocument:
     chunks: list[Chunk]
     page_count: int | None
     # Tables that were loaded into DuckDB. Each has a chunk that is its card.
     tables: list[TableInfo] | None = None
+    images: list[ParsedImage] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # shown to the user

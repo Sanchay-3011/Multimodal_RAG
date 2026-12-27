@@ -4,6 +4,7 @@ Parsers handle untrusted files with native code, so they can crash or hang. Runn
 in a separate process means that fails one job instead of stopping the worker.
 """
 
+import hashlib
 import io
 import logging
 import multiprocessing
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.ingestion.detect import BOMS, ValidationFailed
-from app.ingestion.document import Chunk, ParsedDocument, TableInfo
+from app.ingestion.document import Chunk, ParsedDocument, ParsedImage, TableInfo
 
 if TYPE_CHECKING:
     # Pipe ends have a different class on Windows and Linux. This is their shared base.
@@ -33,6 +34,7 @@ class ParserConfig:
     tokenizer_model: str
     chunk_max_tokens: int
     max_pages: int
+    max_figures: int = 10
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class _Request:
     kind: str
     file_name: str
     tables_path: Path
+    images_path: Path  # image N is stored at this path with ".N.jpg" added
 
 
 @dataclass(frozen=True)
@@ -58,11 +61,13 @@ class DocumentParser:
         self._process: SpawnProcess | None = None
         self._connection: _ConnectionBase[Any, Any] | None = None
 
-    def parse(self, path: Path, kind: str, file_name: str, tables_path: Path) -> ParsedDocument:
-        """Read a file. A structured one is loaded into a new DuckDB file at tables_path."""
+    def parse(
+        self, path: Path, kind: str, file_name: str, tables_path: Path, images_path: Path
+    ) -> ParsedDocument:
+        """Read a file. Its tables go to a new DuckDB file, and its images to JPEG files."""
         connection = self._start()
         try:
-            connection.send(_Request(path, kind, file_name, tables_path))
+            connection.send(_Request(path, kind, file_name, tables_path, images_path))
             if not connection.poll(self._timeout):
                 self.close()
                 minutes = self._timeout / 60
@@ -135,8 +140,13 @@ class _LazyReader:
 
 
 def _read(request: _Request, documents: _LazyReader) -> ParsedDocument:
+    from app.ingestion.images import IMAGE_TYPES, open_image, read_text, save_image
     from app.ingestion.tables import TABLE_TYPES, NotTabular, load_tables
 
+    if request.kind in IMAGE_TYPES:
+        target = image_file(request.images_path, 0)
+        save_image(open_image(request.path), target)
+        return ParsedDocument([], None, images=[ParsedImage(target.name, read_text(target))])
     if request.kind in TABLE_TYPES:
         try:
             tables = load_tables(request.path, request.kind, request.file_name, request.tables_path)
@@ -144,6 +154,10 @@ def _read(request: _Request, documents: _LazyReader) -> ParsedDocument:
             return documents.read(replace(request, kind="txt"))
         return ParsedDocument(_cards(tables), None, tables)
     return documents.read(request)
+
+
+def image_file(images_path: Path, number: int) -> Path:
+    return images_path.with_name(f"{images_path.name}.{number}.jpg")
 
 
 def _cards(tables: list[TableInfo], start: int = 0) -> list[Chunk]:
@@ -193,6 +207,8 @@ class _Reader:
                         ocr_options=RapidOcrOptions(backend="onnxruntime"),
                         # Off by default, which leaves chunks without their parent heading.
                         heading_hierarchy_options=HeadingHierarchyOptions(enabled=True),
+                        generate_picture_images=True,
+                        images_scale=2.0,
                     )
                 )
             },
@@ -216,7 +232,8 @@ class _Reader:
         if page_count and page_count > self._config.max_pages:
             raise _too_many_pages(page_count, self._config.max_pages)
         chunks = chunk_document(document, self._tokenizer, has_pages=has_pages)
-        if not chunks:
+        images, notes = self._figures(document, request.images_path, has_pages)
+        if not chunks and not images:
             raise ValidationFailed("no_text", "No readable text was found in the file.")
         found = [
             DocumentTable(
@@ -227,7 +244,52 @@ class _Reader:
         ]
         tables = load_document_tables(found, request.file_name, request.tables_path)
         cards = _cards(tables, start=len(chunks))
-        return ParsedDocument(chunks + cards, page_count, tables or None)
+        return ParsedDocument(chunks + cards, page_count, tables or None, images, notes)
+
+    def _figures(
+        self, document: "DoclingDocument", images_path: Path, has_pages: bool
+    ) -> tuple[list[ParsedImage], list[str]]:
+        """Store the document's figures, up to the limit, with where each was found."""
+        from docling_core.types.doc.items.picture.picture import PictureItem
+        from docling_core.types.doc.items.text import SectionHeaderItem, TitleItem
+
+        from app.ingestion.images import MIN_FIGURE_SIDE, read_text, save_image
+
+        found: list[ParsedImage] = []
+        headings: dict[int, str] = {}
+        seen: set[bytes] = set()
+        skipped = 0
+        for item, _ in document.iterate_items():
+            if isinstance(item, TitleItem | SectionHeaderItem):
+                level = item.level if isinstance(item, SectionHeaderItem) else 0
+                headings = {key: text for key, text in headings.items() if key < level}
+                headings[level] = item.text
+            if not isinstance(item, PictureItem):
+                continue
+            image = item.get_image(document)
+            if image is None or min(image.size) < MIN_FIGURE_SIDE:
+                continue
+            pixels = hashlib.sha256(image.tobytes()).digest()
+            if pixels in seen:  # such as a logo on every page
+                continue
+            seen.add(pixels)
+            if len(found) == self._config.max_figures:
+                skipped += 1
+                continue
+            target = image_file(images_path, len(found))
+            save_image(image, target)
+            found.append(
+                ParsedImage(
+                    name=target.name,
+                    text=read_text(target),
+                    caption=item.caption_text(document),
+                    heading_path=[headings[key] for key in sorted(headings)],
+                    page=item.prov[0].page_no if has_pages and item.prov else None,
+                )
+            )
+        limit = self._config.max_figures
+        notes = [f"{skipped} figures were left out. The limit is {limit}."] if skipped else []
+        return found, notes
 
     def _convert(self, path: Path, kind: str) -> "DoclingDocument":
         from docling.datamodel.base_models import DocumentStream

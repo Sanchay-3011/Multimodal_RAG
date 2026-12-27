@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from app.generation.citations import CitationFilter, Cite, Text
+from app.generation.evidence import ImageReader, Images
 from app.generation.prompt import (
     answer_messages,
     combined_answer_messages,
@@ -16,7 +17,7 @@ from app.generation.prompt import (
     table_answer_messages,
 )
 from app.generation.route import Route, RouteName, choose_route
-from app.llm.groq import GroqClient, Message, Usage
+from app.llm.groq import GroqClient, LlmError, Message, Usage
 from app.retrieval.search import Searcher
 from app.retrieval.sql_check import SqlRejected
 from app.retrieval.sql_run import QueryFailed
@@ -89,12 +90,14 @@ class Answerer:
         llm: GroqClient,
         models: Models,
         passages: int,
+        images: ImageReader,
     ) -> None:
         self._searcher = searcher
         self._tables = tables
         self._llm = llm
         self._models = models
         self._passages = passages
+        self._images = images
 
     async def answer(
         self,
@@ -113,7 +116,7 @@ class Answerer:
             question = rewritten.strip() or question
         sources = await self._gather(workspace_id, question, source, outcome)
         if sources:
-            async for event in self._write(_messages(question, sources), sources, outcome):
+            async for event in self._write(question, sources, outcome):
                 yield event
         if outcome.status == "no_evidence":
             yield Text(NO_EVIDENCE_TEXT)
@@ -207,7 +210,7 @@ class Answerer:
 
     async def _write(
         self,
-        messages: list[Message],
+        question: str,
         sources: Sequence[Passage | TableAnswer],
         outcome: _Outcome,
     ) -> AsyncIterator[Event]:
@@ -215,7 +218,7 @@ class Answerer:
         citations = CitationFilter(len(sources))
         opening = ""  # held back until we know that it isn't NO_ANSWER
         refused: bool | None = None
-        async for item in self._llm.stream(self._models.answer, messages):
+        async for item in self._reply(question, sources):
             if isinstance(item, Usage):
                 outcome.usage += item
                 continue
@@ -235,14 +238,36 @@ class Answerer:
         outcome.status = "answered" if citations.cited else "unsupported"
         outcome.rejected = citations.rejected
 
+    async def _reply(
+        self, question: str, sources: Sequence[Passage | TableAnswer]
+    ) -> AsyncIterator[str | Usage]:
+        """Stream the model's answer. If images make the request too large, go without."""
+        images = await asyncio.to_thread(self._images.read, sources)
+        started = False
+        try:
+            async for item in self._llm.stream(
+                self._models.answer, _messages(question, sources, images)
+            ):
+                started = True
+                yield item
+            return
+        except LlmError as exc:
+            if started or not images or exc.code != "too_large":
+                raise
+        logger.warning("request too large, answering from the image descriptions alone")
+        async for item in self._llm.stream(self._models.answer, _messages(question, sources, {})):
+            yield item
 
-def _messages(question: str, sources: Sequence[Passage | TableAnswer]) -> list[Message]:
+
+def _messages(
+    question: str, sources: Sequence[Passage | TableAnswer], images: Images
+) -> list[Message]:
     passages = [item for item in sources if isinstance(item, Passage)]
     if len(passages) == len(sources):
-        return answer_messages(question, passages)
+        return answer_messages(question, passages, images)
     if len(sources) == 1 and isinstance(sources[0], TableAnswer):
         return table_answer_messages(question, sources[0])
-    return combined_answer_messages(question, sources)
+    return combined_answer_messages(question, sources, images)
 
 
 def _chosen(tables: list[Table], route: Route) -> list[Table]:

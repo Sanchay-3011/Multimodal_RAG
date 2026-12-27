@@ -15,7 +15,7 @@ from app.storage.metadata import ClaimedJob
 from app.worker import Worker
 from tests.conftest import get_job, make_worker, raw_files, upload
 from tests.fakes import FakeVectors
-from tests.samples import PNG
+from tests.samples import PNG, WAV
 
 
 def claim(settings: Settings, max_attempts: int = 3) -> ClaimedJob | None:
@@ -219,12 +219,12 @@ def test_indexing_stores_chunks_and_counts(
 
 
 def test_types_without_search_support_fail_clearly(client: TestClient, worker: Worker) -> None:
-    body = upload(client, "a.png", PNG)
+    body = upload(client, "a.wav", WAV)
     worker.run_once()
     error = get_job(client, body["job_id"])["error"]
     assert error["code"] == "not_supported_yet"
-    assert "PNG" in error["message"]
-    assert upload(client, "a.png", PNG)["state"] == "queued"  # can be retried
+    assert "WAV" in error["message"]
+    assert upload(client, "a.wav", WAV)["state"] == "queued"  # can be retried
 
 
 def test_failure_removes_partial_chunks(
@@ -307,6 +307,9 @@ def test_version_1_database_is_upgraded_and_reindexed(
     body = upload(client, "a.txt", b"hello")
     worker.run_once()
     with connect(settings.db_path) as conn:  # back to how Phase 1 left it
+        conn.execute("DROP TABLE captions")
+        conn.execute("ALTER TABLE files DROP COLUMN images_prefix")
+        conn.execute("ALTER TABLE files DROP COLUMN notes")
         conn.execute("ALTER TABLE files DROP COLUMN tables_file")
         conn.execute("ALTER TABLE files DROP COLUMN tables")
         conn.execute("ALTER TABLE files DROP COLUMN page_count")

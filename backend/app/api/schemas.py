@@ -54,6 +54,7 @@ class FileOut(BaseModel):
     page_count: int | None
     chunk_count: int | None
     tables: list[TableInfo] | None
+    notes: list[str]
     created_at: int
     job: JobOut
 
@@ -68,6 +69,7 @@ class FileOut(BaseModel):
             page_count=file.page_count,
             chunk_count=file.chunk_count,
             tables=file.tables,
+            notes=file.notes,
             created_at=file.created_at,
             job=JobOut.from_record(job),
         )

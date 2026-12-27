@@ -41,11 +41,12 @@ async def _stream(
                     yield _sse("text", {"text": text})
                 case Citation(number, cited):
                     yield _sse("citation", {"number": number, **_citation(cited)})
-                case Done(status, searched, usage):
+                case Done(status, searched, usage, route):
                     yield _sse(
                         "done",
                         {
                             "status": status,
+                            "route": route,
                             "searched_question": searched,
                             "usage": {
                                 "input_tokens": usage.input_tokens,
@@ -89,6 +90,7 @@ def _citation(source: Passage | TableAnswer) -> dict[str, object]:
                 "file_id": table.file_id,
                 "file_name": table.file_name,
                 "sheet": table.info.sheet,
+                "page": table.info.page,
                 "table": table.info.name,
             }
             for table in source.tables

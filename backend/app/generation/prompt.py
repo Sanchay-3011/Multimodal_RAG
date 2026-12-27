@@ -3,11 +3,12 @@ from collections.abc import Sequence
 
 from app.llm.groq import Message
 from app.prompts import load_prompt
-from app.retrieval.tables import TableAnswer
+from app.retrieval.tables import Table, TableAnswer, table_cards
 from app.storage.vectors import Passage
 
 HISTORY_TURNS = 6
 HISTORY_CHARS = 1500
+ROUTE_PASSAGE_CHARS = 200
 
 
 def rewrite_messages(question: str, history: list[Message]) -> list[Message]:
@@ -25,15 +26,7 @@ def rewrite_messages(question: str, history: list[Message]) -> list[Message]:
 def answer_messages(question: str, passages: list[Passage]) -> list[Message]:
     """Passages are JSON strings, so their text can't close its own delimiters."""
     lines = [
-        json.dumps(
-            {
-                "passage": number,
-                "file": item.file_name,
-                "section": " > ".join(item.heading_path),
-                "text": item.text,
-            },
-            ensure_ascii=False,
-        )
+        json.dumps({"passage": number, **_passage(item)}, ensure_ascii=False)
         for number, item in enumerate(passages, start=1)
     ]
     content = "Passages (JSON, one per line):\n" + "\n".join(lines) + f"\n\nQuestion:\n{question}"
@@ -41,11 +34,17 @@ def answer_messages(question: str, passages: list[Passage]) -> list[Message]:
 
 
 def sql_messages(
-    question: str, cards: Sequence[str], failures: Sequence[tuple[str, str]]
+    question: str,
+    cards: Sequence[str],
+    failures: Sequence[tuple[str, str]],
+    passages: Sequence[Passage] = (),
 ) -> list[Message]:
     """Ask for a query. Failures are earlier queries with the reason each didn't work."""
     lines = [json.dumps({"table": card}, ensure_ascii=False) for card in cards]
     content = "Tables (JSON, one per line):\n" + "\n".join(lines) + f"\n\nQuestion:\n{question}"
+    if passages:
+        lines = [json.dumps(_passage(item), ensure_ascii=False) for item in passages]
+        content += "\n\nPassages that may name what to look up (JSON):\n" + "\n".join(lines)
     if failures:
         tried = [json.dumps({"sql": sql, "error": error}) for sql, error in failures]
         content += "\n\nThese queries failed. Write a corrected one:\n" + "\n".join(tried)
@@ -53,18 +52,72 @@ def sql_messages(
 
 
 def table_answer_messages(question: str, answer: TableAnswer) -> list[Message]:
+    result = json.dumps(_result(answer), ensure_ascii=False)
+    content = f"Result 1 (JSON):\n{result}\n\nQuestion:\n{question}"
+    return [Message("system", load_prompt("table_answer")), Message("user", content)]
+
+
+def combined_answer_messages(
+    question: str, sources: Sequence[Passage | TableAnswer]
+) -> list[Message]:
+    lines = [
+        json.dumps(
+            {
+                "source": number,
+                **(_passage(item) if isinstance(item, Passage) else _result(item)),
+            },
+            ensure_ascii=False,
+        )
+        for number, item in enumerate(sources, start=1)
+    ]
+    content = "Sources (JSON, one per line):\n" + "\n".join(lines) + f"\n\nQuestion:\n{question}"
+    return [Message("system", load_prompt("combined_answer")), Message("user", content)]
+
+
+def route_messages(
+    question: str, tables: list[Table], passages: Sequence[Passage]
+) -> list[Message]:
+    cards = [json.dumps({"table": card}, ensure_ascii=False) for card in table_cards(tables)]
+    found = [
+        json.dumps(
+            {
+                "document": item.file_name,
+                "section": " > ".join(item.heading_path),
+                "text": item.text[:ROUTE_PASSAGE_CHARS],
+            },
+            ensure_ascii=False,
+        )
+        for item in passages
+    ]
+    content = (
+        "Tables (JSON, one per line):\n"
+        + "\n".join(cards)
+        + "\n\nBest matches in the documents (JSON, one per line):\n"
+        + "\n".join(found)
+        + f"\n\nQuestion:\n{question}"
+    )
+    return [Message("system", load_prompt("route")), Message("user", content)]
+
+
+def _passage(item: Passage) -> dict[str, object]:
+    return {
+        "file": item.file_name,
+        "section": " > ".join(item.heading_path),
+        "text": item.text,
+    }
+
+
+def _result(answer: TableAnswer) -> dict[str, object]:
     notes = {
         f"{table.info.name}.{column.name}": column.note
         for table in answer.tables
         for column in table.info.columns
         if column.note
     }
-    result = {
+    return {
         "query": answer.sql,
         "column_notes": notes,
         "columns": answer.result.columns,
         "rows": answer.result.rows,
         "more_rows": answer.result.truncated,
     }
-    content = f"Result 1 (JSON):\n{json.dumps(result, ensure_ascii=False)}\n\nQuestion:\n{question}"
-    return [Message("system", load_prompt("table_answer")), Message("user", content)]

@@ -25,6 +25,7 @@ def settings(tmp_path: Path) -> Settings:
         llm_model="answer-model",
         llm_rewrite_model="rewrite-model",
         llm_sql_model="sql-model",
+        llm_router_model="router-model",
         groq_api_key=None,
     )
 

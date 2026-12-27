@@ -1,4 +1,4 @@
-"""Run the golden questions: python -m evals.run [--answers documents|tables|all]
+"""Run the golden questions: python -m evals.run [--answers documents|tables|mixed|all] [--routes]
 
 Search is scored locally and costs nothing. --answers also asks Groq and spaces the
 requests out to stay under its per-minute limits.
@@ -68,10 +68,11 @@ class Reply:
     files: set[str]
     result: TableAnswer | None
     status: str
+    route: str
 
 
-def load_tables() -> list[GoldenTable]:
-    lines = (HERE / "golden_tables.jsonl").read_text(encoding="utf-8").splitlines()
+def load_tables(name: str) -> list[GoldenTable]:
+    lines = (HERE / name).read_text(encoding="utf-8").splitlines()
     return [GoldenTable(**json.loads(line)) for line in lines]
 
 
@@ -173,6 +174,38 @@ async def score_answers(services: Services, golden: list[Golden], pause: float) 
     print(f"correct refusals  {refused}/{len(golden) - answerable}")
 
 
+async def score_routes(
+    services: Services, settings: Settings, expected: list[tuple[str, str, str]], pause: float
+) -> None:
+    """Check only the choice of route. This doesn't use the answer model's quota."""
+    print(f"\nRoutes, chosen by {settings.llm_router_model}")
+    good = 0
+    for position, (name, question, wanted) in enumerate(expected):
+        await asyncio.sleep(pause if position else 0)
+        route = await services.answerer.route(WORKSPACE, question)
+        # Using both costs more but still finds the evidence.
+        good += route.route == wanted
+        if route.route != wanted:
+            print(f"  {name}: wanted {wanted}, got {route.route}")
+        elif wanted == "both":
+            print(f"  {name}: {route.order} | {route.table_question} | {route.document_question}")
+    print(f"right route  {good}/{len(expected)}")
+
+
+async def score_mixed_answers(services: Services, golden: list[GoldenTable], pause: float) -> None:
+    print("\nMixed answers")
+    correct = cited = 0
+    for position, item in enumerate(golden):
+        reply = await _ask(services, item.id, item.question, "auto", pause if position else 0)
+        good = reply.status == "answered" and _matches(reply.text, item.answer, item.wrong)
+        correct += good
+        cited += set(item.files) <= reply.files
+        print(f"{'ok  ' if good else 'FAIL'} {item.id} [{reply.route}] {_squash(reply.text)[:300]}")
+        print(f"       cited {', '.join(sorted(reply.files))}")
+    print(f"\ncorrect answers       {correct}/{len(golden)}")
+    print(f"all files cited       {cited}/{len(golden)}")
+
+
 async def score_table_answers(services: Services, golden: list[GoldenTable], pause: float) -> None:
     print("\nTable answers")
     correct = results = refused = 0
@@ -217,7 +250,7 @@ async def _ask(
                 raise SystemExit(f"stopped at {name}: {exc.message}") from exc
             await asyncio.sleep((exc.retry_after or 30) + 1)
         except SqlFailed:
-            return Reply("", set(), None, "sql_failed")
+            return Reply("", set(), None, "sql_failed", "sql")
 
 
 async def _ask_once(services: Services, question: str, source: SourceKind) -> Reply:
@@ -233,22 +266,28 @@ async def _ask_once(services: Services, question: str, source: SourceKind) -> Re
             case Citation(_, Passage() as passage):
                 files.add(passage.file_name)
             case Done():
-                return Reply(text, files, result, event.status)
+                return Reply(text, files, result, event.status, event.route)
     raise RuntimeError("the answer never finished")
 
 
 async def main() -> None:
     arguments = argparse.ArgumentParser()
     arguments.add_argument(
-        "--answers", choices=["documents", "tables", "all"], help="also ask Groq (uses quota)"
+        "--answers",
+        choices=["documents", "tables", "mixed", "all"],
+        help="also ask Groq (uses quota)",
     )
+    arguments.add_argument("--routes", action="store_true", help="also check the router")
     arguments.add_argument("--only", default="", help="ask only questions whose ID matches this")
     arguments.add_argument("--pause", type=float, default=25, help="seconds between questions")
     options = arguments.parse_args()
     logging.basicConfig(level=logging.WARNING)
 
     golden = [item for item in load_golden() if re.search(options.only, item.id)]
-    tables = [item for item in load_tables() if re.search(options.only, item.id)]
+    tables = [
+        item for item in load_tables("golden_tables.jsonl") if re.search(options.only, item.id)
+    ]
+    mixed = [item for item in load_tables("golden_mixed.jsonl") if re.search(options.only, item.id)]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data_dir:
         # A separate folder and collection, so evals never touch real data.
         settings = Settings(data_dir=Path(data_dir), qdrant_collection=f"evals_{uuid.uuid4().hex}")
@@ -260,6 +299,15 @@ async def main() -> None:
                 score_search(services, golden, settings.answer_passages)
             if any(item.files for item in tables):
                 score_table_search(services, tables, settings.sql_tables)
+            if options.routes:
+                expected = [
+                    *((item.id, item.question, "vector") for item in golden if item.file),
+                    *((item.id, item.question, "sql") for item in tables if item.files),
+                    *((item.id, item.question, "both") for item in mixed),
+                ]
+                await score_routes(services, settings, expected, options.pause)
+            if options.answers in ("mixed", "all"):
+                await score_mixed_answers(services, mixed, options.pause)
             if options.answers in ("documents", "all"):
                 print(f"\nanswer model {settings.llm_model}")
                 await score_answers(services, golden, options.pause)

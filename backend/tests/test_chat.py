@@ -56,6 +56,7 @@ def test_answer_with_a_citation(indexed: TestClient, llm: FakeLlm) -> None:
         "done",
         {
             "status": "answered",
+            "route": "vector",
             "searched_question": "What does the pump weigh",
             "usage": {"input_tokens": 100, "output_tokens": 10},
         },

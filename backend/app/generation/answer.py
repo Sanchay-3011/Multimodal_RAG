@@ -10,10 +10,12 @@ from pydantic import BaseModel, ConfigDict
 from app.generation.citations import CitationFilter, Cite, Text
 from app.generation.prompt import (
     answer_messages,
+    combined_answer_messages,
     rewrite_messages,
     sql_messages,
     table_answer_messages,
 )
+from app.generation.route import Route, RouteName, choose_route
 from app.llm.groq import GroqClient, Message, Usage
 from app.retrieval.search import Searcher
 from app.retrieval.sql_check import SqlRejected
@@ -28,7 +30,9 @@ NO_EVIDENCE_TEXT = "I couldn't find an answer to that in your files."
 SQL_RETRIES = 2
 
 Status = Literal["answered", "no_evidence", "unsupported"]
-SourceKind = Literal["documents", "tables"]
+SourceKind = Literal["auto", "documents", "tables"]
+
+MAX_LOOKUP_CHARS = 300
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,7 @@ class Done:
     status: Status
     question: str  # as searched, after any rewriting
     usage: Usage
+    route: RouteName
 
 
 Event = Text | Citation | Done
@@ -63,6 +68,7 @@ class Models:
     answer: str
     rewrite: str
     sql: str
+    router: str
 
 
 @dataclass
@@ -71,7 +77,7 @@ class _Outcome:
 
     status: Status = "no_evidence"
     usage: Usage = field(default_factory=Usage)
-    sources: int = 0
+    route: RouteName = "vector"
     rejected: list[int] = field(default_factory=list)
 
 
@@ -95,7 +101,7 @@ class Answerer:
         workspace_id: str,
         question: str,
         history: list[Message],
-        source: SourceKind = "documents",
+        source: SourceKind = "auto",
     ) -> AsyncIterator[Event]:
         started = time.perf_counter()
         outcome = _Outcome()
@@ -105,56 +111,89 @@ class Answerer:
             )
             outcome.usage += usage
             question = rewritten.strip() or question
-        steps = self._from_documents if source == "documents" else self._from_tables
-        async for event in steps(workspace_id, question, outcome):
-            yield event
+        sources = await self._gather(workspace_id, question, source, outcome)
+        if sources:
+            async for event in self._write(_messages(question, sources), sources, outcome):
+                yield event
         if outcome.status == "no_evidence":
             yield Text(NO_EVIDENCE_TEXT)
         logger.info(
             "answer route=%s workspace=%s status=%s sources=%d rejected_citations=%s"
             " input_tokens=%d output_tokens=%d latency_ms=%d",
-            source,
+            outcome.route,
             workspace_id,
             outcome.status,
-            outcome.sources,
+            len(sources),
             outcome.rejected,
             outcome.usage.input_tokens,
             outcome.usage.output_tokens,
             (time.perf_counter() - started) * 1000,
         )
-        yield Done(outcome.status, question, outcome.usage)
+        yield Done(outcome.status, question, outcome.usage, outcome.route)
 
-    async def _from_documents(
-        self, workspace_id: str, question: str, outcome: _Outcome
-    ) -> AsyncIterator[Event]:
-        passages = await asyncio.to_thread(
+    async def _gather(
+        self, workspace_id: str, question: str, source: SourceKind, outcome: _Outcome
+    ) -> list[Passage | TableAnswer]:
+        """Collect the evidence for an answer, from the tables, the documents or both."""
+        # Searching is local and cheap, so look in both places before choosing.
+        tables = [] if source == "documents" else await self._find_tables(workspace_id, question)
+        passages = [] if source == "tables" else await self._search(workspace_id, question)
+        route, usage = await choose_route(
+            self._llm, self._models.router, question, tables, passages
+        )
+        outcome.usage += usage
+        outcome.route = route.route
+        logger.info("route=%s order=%s tables=%s", route.route, route.order, route.tables)
+        if route.route == "vector":
+            return [*passages]
+        if route.route == "sql":
+            found = await self._query(question, _chosen(tables, route), outcome)
+            return [found] if found else []
+
+        if route.document_question != question:
+            passages = await self._search(workspace_id, route.document_question)
+        context = passages if route.order == "documents_first" else []
+        result: TableAnswer | None = None
+        try:
+            result = await self._query(
+                route.table_question, _chosen(tables, route), outcome, context
+            )
+        except SqlFailed:
+            logger.warning("no working query, answering from the documents alone")
+        if result and route.order == "tables_first":
+            passages = await self._search(
+                workspace_id, f"{route.document_question} {_result_text(result)}"
+            )
+        return [*([result] if result else []), *passages]
+
+    async def route(self, workspace_id: str, question: str) -> Route:
+        """Choose a route without answering, so that evals can check it."""
+        tables = await self._find_tables(workspace_id, question)
+        passages = await self._search(workspace_id, question)
+        route, _ = await choose_route(self._llm, self._models.router, question, tables, passages)
+        return route
+
+    async def _find_tables(self, workspace_id: str, question: str) -> list[Table]:
+        return await asyncio.to_thread(self._tables.find, workspace_id, question)
+
+    async def _search(self, workspace_id: str, question: str) -> list[Passage]:
+        return await asyncio.to_thread(
             self._searcher.search, workspace_id, question, self._passages
         )
-        if passages:
-            async for event in self._write(answer_messages(question, passages), passages, outcome):
-                yield event
-
-    async def _from_tables(
-        self, workspace_id: str, question: str, outcome: _Outcome
-    ) -> AsyncIterator[Event]:
-        tables = await asyncio.to_thread(self._tables.find, workspace_id, question)
-        if not tables:
-            return
-        found = await self._query(question, tables, outcome)
-        if found:
-            messages = table_answer_messages(question, found)
-            async for event in self._write(messages, [found], outcome):
-                yield event
 
     async def _query(
-        self, question: str, tables: list[Table], outcome: _Outcome
+        self,
+        question: str,
+        tables: list[Table],
+        outcome: _Outcome,
+        context: Sequence[Passage] = (),
     ) -> TableAnswer | None:
         """Have the model write a query and run it. None means the tables can't answer."""
         cards = table_cards(tables)
         failures: list[tuple[str, str]] = []
         while len(failures) <= SQL_RETRIES:
             plan, usage = await self._llm.structured(
-                self._models.sql, sql_messages(question, cards, failures), SqlPlan
+                self._models.sql, sql_messages(question, cards, failures, context), SqlPlan
             )
             outcome.usage += usage
             if not plan.can_answer:
@@ -173,7 +212,6 @@ class Answerer:
         outcome: _Outcome,
     ) -> AsyncIterator[Event]:
         """Stream the answer, checking its citations. A refusal yields nothing."""
-        outcome.sources = len(sources)
         citations = CitationFilter(len(sources))
         opening = ""  # held back until we know that it isn't NO_ANSWER
         refused: bool | None = None
@@ -196,6 +234,25 @@ class Answerer:
             yield event
         outcome.status = "answered" if citations.cited else "unsupported"
         outcome.rejected = citations.rejected
+
+
+def _messages(question: str, sources: Sequence[Passage | TableAnswer]) -> list[Message]:
+    passages = [item for item in sources if isinstance(item, Passage)]
+    if len(passages) == len(sources):
+        return answer_messages(question, passages)
+    if len(sources) == 1 and isinstance(sources[0], TableAnswer):
+        return table_answer_messages(question, sources[0])
+    return combined_answer_messages(question, sources)
+
+
+def _chosen(tables: list[Table], route: Route) -> list[Table]:
+    return [table for table in tables if table.info.name in route.tables] or tables
+
+
+def _result_text(answer: TableAnswer) -> str:
+    """The words of a result, to search the documents for what it names."""
+    words = [str(cell) for row in answer.result.rows for cell in row if isinstance(cell, str)]
+    return " ".join(dict.fromkeys(words))[:MAX_LOOKUP_CHARS]
 
 
 def _events(items: list[Text | Cite], sources: Sequence[Passage | TableAnswer]) -> list[Event]:

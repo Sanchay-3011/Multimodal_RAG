@@ -61,5 +61,10 @@ def create_answerer(settings: Settings, searcher: Searcher, llm: GroqClient) -> 
         settings.sql_tables,
         Limits(settings.sql_timeout_seconds, settings.sql_memory_mb, settings.sql_max_rows),
     )
-    models = Models(settings.llm_model, settings.llm_rewrite_model, settings.llm_sql_model)
+    models = Models(
+        answer=settings.llm_model,
+        rewrite=settings.llm_rewrite_model,
+        sql=settings.llm_sql_model,
+        router=settings.llm_router_model,
+    )
     return Answerer(searcher, tables, llm, models, settings.answer_passages)

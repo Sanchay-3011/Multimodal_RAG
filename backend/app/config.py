@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     llm_model: str
     llm_rewrite_model: str
     llm_sql_model: str
+    llm_router_model: str
     groq_api_key: SecretStr | None = None
 
     qdrant_url: str = "http://127.0.0.1:6333"

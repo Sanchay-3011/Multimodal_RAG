@@ -1,0 +1,4 @@
+{"id": "mixed-flow-target", "question": "What is the maximum flow of the pump model with the highest sales target for 2025?", "files": ["customers.xlsx", "pump-manual.pdf"], "answer": ["\\b140\\b"], "wrong": ["\\b260\\b"]}
+{"id": "mixed-units-flow", "question": "Counting all orders, how many units were ordered in 2025 of the pump whose maximum flow is 140 litres per minute?", "files": ["orders-2025.csv", "pump-manual.pdf"], "answer": ["\\b340\\b"], "wrong": []}
+{"id": "mixed-fault-action", "question": "What should be done about the fault code recorded most often on service visits?", "files": ["service-visits.json", "pump-manual.pdf"], "answer": ["E17", "phase"], "wrong": ["checksum"]}
+{"id": "mixed-fee-orders", "question": "What is the annual fee in the Brekke Waterworks agreement, and how many orders were shipped in 2025?", "files": ["orders-2025.csv", "service-agreement.html"], "answer": ["\\b186000\\b", "\\b283\\b"], "wrong": []}

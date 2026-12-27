@@ -17,6 +17,7 @@ class Chunk:
     page: int | None
     page_end: int | None
     modality: Modality = "text"
+    table_index: int | None = None  # for a table card, which table it describes
 
     def indexed_text(self, file_name: str) -> str:
         """The text that is embedded and searched: title and headings, then the body."""
@@ -40,6 +41,7 @@ class TableInfo(BaseModel):
     name: str  # what generated SQL calls it
     stored_as: str  # its name inside the DuckDB file
     sheet: str | None
+    page: int | None = None  # for a table found inside a document
     row_count: int
     columns: list[ColumnInfo]
     skipped_rows: list[str] = []  # titles, totals and notes that were left out
@@ -65,5 +67,5 @@ class TableInfo(BaseModel):
 class ParsedDocument:
     chunks: list[Chunk]
     page_count: int | None
-    # Set for structured files. Then chunk N is the card of table N.
+    # Tables that were loaded into DuckDB. Each has a chunk that is its card.
     tables: list[TableInfo] | None = None

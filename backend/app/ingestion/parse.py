@@ -8,13 +8,13 @@ import io
 import logging
 import multiprocessing
 import signal
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from multiprocessing.context import SpawnProcess
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.ingestion.detect import BOMS, ValidationFailed
-from app.ingestion.document import Chunk, ParsedDocument
+from app.ingestion.document import Chunk, ParsedDocument, TableInfo
 
 if TYPE_CHECKING:
     # Pipe ends have a different class on Windows and Linux. This is their shared base.
@@ -129,9 +129,9 @@ class _LazyReader:
         self._config = config
         self._reader: _Reader | None = None
 
-    def read(self, path: Path, kind: str) -> ParsedDocument:
+    def read(self, request: _Request) -> ParsedDocument:
         self._reader = self._reader or _Reader(self._config)
-        return self._reader.read(path, kind)
+        return self._reader.read(request)
 
 
 def _read(request: _Request, documents: _LazyReader) -> ParsedDocument:
@@ -141,15 +141,24 @@ def _read(request: _Request, documents: _LazyReader) -> ParsedDocument:
         try:
             tables = load_tables(request.path, request.kind, request.file_name, request.tables_path)
         except NotTabular:
-            return documents.read(request.path, "txt")
-        cards = [
-            Chunk(
-                number, table.describe(), [table.sheet] if table.sheet else [], None, None, "table"
-            )
-            for number, table in enumerate(tables)
-        ]
-        return ParsedDocument(cards, None, tables)
-    return documents.read(request.path, request.kind)
+            return documents.read(replace(request, kind="txt"))
+        return ParsedDocument(_cards(tables), None, tables)
+    return documents.read(request)
+
+
+def _cards(tables: list[TableInfo], start: int = 0) -> list[Chunk]:
+    return [
+        Chunk(
+            index=start + number,
+            text=table.describe(),
+            heading_path=[table.sheet] if table.sheet else [],
+            page=table.page,
+            page_end=table.page,
+            modality="table",
+            table_index=number,
+        )
+        for number, table in enumerate(tables)
+    ]
 
 
 class _Reader:
@@ -193,9 +202,11 @@ class _Reader:
             max_tokens=config.chunk_max_tokens,
         )
 
-    def read(self, path: Path, kind: str) -> ParsedDocument:
+    def read(self, request: _Request) -> ParsedDocument:
         from app.ingestion.chunk import chunk_document
+        from app.ingestion.tables import DocumentTable, load_document_tables
 
+        path, kind = request.path, request.kind
         if kind == "pdf":
             _check_pdf(path, self._config.max_pages)
         document = _plain_text(path) if kind == "txt" else self._convert(path, kind)
@@ -207,7 +218,16 @@ class _Reader:
         chunks = chunk_document(document, self._tokenizer, has_pages=has_pages)
         if not chunks:
             raise ValidationFailed("no_text", "No readable text was found in the file.")
-        return ParsedDocument(chunks, page_count)
+        found = [
+            DocumentTable(
+                [[cell.text for cell in row] for row in table.data.grid],
+                table.prov[0].page_no if has_pages and table.prov else None,
+            )
+            for table in document.tables
+        ]
+        tables = load_document_tables(found, request.file_name, request.tables_path)
+        cards = _cards(tables, start=len(chunks))
+        return ParsedDocument(chunks + cards, page_count, tables or None)
 
     def _convert(self, path: Path, kind: str) -> "DoclingDocument":
         from docling.datamodel.base_models import DocumentStream

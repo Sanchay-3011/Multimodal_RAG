@@ -6,6 +6,7 @@ import itertools
 import re
 from collections import Counter, deque
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path, PurePath
 
@@ -18,6 +19,7 @@ from app.ingestion.document import ColumnInfo, TableInfo
 
 TABLE_TYPES = frozenset({"csv", "xlsx", "parquet", "json"})
 MAX_COLUMNS = 500
+MIN_DOCUMENT_ROWS = 10
 MAX_CELL_CHARS = 1_000_000
 MEMORY_LIMIT = "2GB"
 
@@ -61,6 +63,37 @@ def load_tables(path: Path, kind: str, file_name: str, target: Path) -> list[Tab
         raise
     finally:
         scratch.unlink(missing_ok=True)
+    return loader.tables
+
+
+@dataclass(frozen=True)
+class DocumentTable:
+    rows: list[Row]
+    page: int | None
+
+
+def load_document_tables(
+    tables: list[DocumentTable], file_name: str, target: Path
+) -> list[TableInfo]:
+    """Load the larger, clean tables of a document. All of them stay searchable as text."""
+    usable = [table for table in tables if len(table.rows) > MIN_DOCUMENT_ROWS]
+    if not usable:
+        return []
+    target.parent.mkdir(parents=True, exist_ok=True)
+    scratch = target.with_suffix(".csv")
+    try:
+        with duckdb.connect(str(target)) as conn:
+            loader = _Loader(conn, PurePath(file_name).stem, scratch)
+            for number, table in enumerate(usable, start=1):
+                loader.add_document_table(table, f"table {number}")
+            conn.execute("DROP TABLE IF EXISTS raw")
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    finally:
+        scratch.unlink(missing_ok=True)
+    if not loader.tables:
+        target.unlink(missing_ok=True)
     return loader.tables
 
 
@@ -147,6 +180,15 @@ class _Loader:
         if count < 2 or list(types) == ["json"] or not self._is_regular("raw", types):
             raise NotTabular
         self._add_typed("raw", None)
+
+    def add_document_table(self, table: DocumentTable, name: str) -> None:
+        width = len(table.rows[0])
+        if width < 2 or not _is_header(table.rows[0]) or not all(table.rows[0]):
+            return  # not clean enough to trust with sums
+        before = len(self.tables)
+        self._add_rows(table.rows, name)
+        for info in self.tables[before:]:
+            info.page = table.page
 
     def _is_regular(self, table: str, types: dict[str, str]) -> bool:
         """Most objects have most of the keys."""

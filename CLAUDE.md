@@ -19,7 +19,7 @@ Structured and unstructured data take different paths. Don't merge them.
 | Parsing | Docling (layout, tables), RapidOCR on ONNX Runtime for scans (its PyTorch model file fails PyTorch's safe loading) |
 | Video and audio | ffmpeg, PySceneDetect (keyframes), faster-whisper (transcripts) |
 | Vector store | Qdrant (dense vectors + a BM25 text index in one collection) |
-| LLM | Groq API (`groq` SDK): Qwen 3.8 27B writes SQL and answers (a Groq preview model, so it can be withdrawn at short notice), GPT-OSS 20B rewrites questions |
+| LLM | Groq API (`groq` SDK): Qwen 3.8 27B writes SQL and answers (a Groq preview model, so it can be withdrawn at short notice), GPT-OSS 20B rewrites questions and routes |
 | Embeddings, reranker | Local with sentence-transformers and PyTorch: Qwen3-Embedding-0.6B, bge-reranker-v2-m3 |
 | Structured store | DuckDB, one file per uploaded dataset. `python-calamine` reads Excel, `sqlglot` checks generated SQL |
 | Metadata and jobs | SQLite (WAL mode) |
@@ -69,7 +69,7 @@ docker-compose.yml  # qdrant
 - Parse in a child process with a page limit and a timeout, so a file that crashes or hangs the parser fails one job, not the worker.
 - Prepend the document title and heading path to the chunk text before embedding. Docling puts all PDF headings on one level unless `heading_hierarchy_options` is on. Without it, chunks lose which product or part they belong to, and answers mix them up.
 - Never split a table across chunks without repeating its header row.
-- Tables inside documents: index as Markdown. If a table is clean and has 10+ rows, also load it into DuckDB (from Phase 4, since it needs the router).
+- Tables inside documents: index as Markdown. If a table is clean and has 10+ rows, also load it into DuckDB, if every column has a heading.
 - Extract embedded figures and send them through the image path, linked to their page.
 
 **Structured**
@@ -96,11 +96,12 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 `question → rewrite using chat history → route → retrieve → fuse/rerank → answer with citations`
 
 - The router returns validated structured output: `sql`, `vector`, or `both`, plus the relevant tables. If unsure, use `both`.
-- `both` runs the two paths in parallel. If one depends on the other (e.g. "what does the contract say about our top customer?"), run them in sequence.
+- The router model is asked only when the workspace has both tables and documents that match. If it fails, use `both`.
+- For `both`, the router also returns an order: `parallel`, `tables_first` (search the documents for what the query returned, as in "what does the contract say about our top customer?") or `documents_first` (show the passages to the SQL model). It splits the question into a part for each side.
 - Vector path: top 30 from hybrid search, rerank to the top 6.
 - Video hits: pass the segment transcript plus at most 3 keyframes to the LLM, and include the neighbouring segments when the answer may cross a boundary.
 - SQL path: table cards (top 4) → generate SQL → validate → execute → on error, feed the error back and retry, max 2 times. Then the model writes the answer from the result rows.
-- Until the router exists, the client picks the path with `source`: `documents` or `tables`.
+- The client can skip the router with `source`: `documents` or `tables`. The default is `auto`.
 - The LLM never does arithmetic over raw rows. Numbers come from SQL.
 - If the evidence doesn't support an answer, say so. Don't fall back to the model's own knowledge. The model replies `NO_ANSWER`, which becomes status `no_evidence`. An answer without a valid citation gets status `unsupported`.
 - Search ignores chunks of files that aren't `ready` in SQLite.
@@ -143,7 +144,8 @@ uv run python -m app.worker                       # ingestion worker
 uv run pytest
 uv run ruff check . && uv run ruff format . && uv run mypy app tests evals
 uv run python -m evals.run                        # search evals, free
-uv run python -m evals.run --answers all          # also answers, uses Groq quota (or: documents, tables)
+uv run python -m evals.run --answers all          # also answers, uses Groq quota (or: documents, tables, mixed)
+uv run python -m evals.run --routes               # checks the router, uses only its quota
 cd frontend && npm run dev
 ```
 

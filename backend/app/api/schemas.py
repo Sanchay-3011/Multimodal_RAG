@@ -96,6 +96,5 @@ class ChatTurn(BaseModel):
 
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
-    # Which files to use. The automatic choice replaces this later.
-    source: SourceKind = "documents"
+    source: SourceKind = "auto"  # which files to use
     history: list[ChatTurn] = Field(default=[], max_length=50)

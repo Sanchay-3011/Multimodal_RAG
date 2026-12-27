@@ -3,10 +3,10 @@
 Upload structured and unstructured files, then ask questions about them with cited answers.
 The full design is in [CLAUDE.md](CLAUDE.md).
 
-**Status: Phase 3.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
+**Status: Phase 4.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
 answers with checked citations. Ask about CSV, Excel, Parquet and JSON files, and get answers
-worked out with SQL, together with the query and its result. Images, audio, video, automatic
-choice between documents and tables, and the web interface come in later phases. Images, audio
+worked out with SQL, together with the query and its result. A router picks documents, tables or
+both for each question. Images, audio, video and the web interface come in later phases. Images, audio
 and video can be uploaded, but their jobs fail with "can't be searched yet".
 
 ## Requirements
@@ -57,7 +57,7 @@ The chat reply is a stream of events: `text`, `citation`, then `done` with a sta
 The status is `answered`, `no_evidence` (your files don't say) or `unsupported` (an answer came
 back without a valid citation, so don't trust it).
 
-`source` is `documents` (the default) or `tables`. A table citation holds the files, the SQL that
+`source` is `auto` (the default), `documents` or `tables`. A table citation holds the files, the SQL that
 ran and the rows it returned, so you can check the numbers yourself. The files list shows how each
 table was read: its columns, types, and any title or total rows that were left out.
 
@@ -71,5 +71,5 @@ cd backend
 uv run pytest                    # tests of the vector store are skipped if Qdrant is off
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests evals
 uv run python -m evals.run       # search quality on the golden questions, free
-uv run python -m evals.run --answers all    # also answers, uses Groq quota (or: documents, tables)
+uv run python -m evals.run --answers all    # also answers, uses Groq quota (or: documents, tables, mixed)
 ```

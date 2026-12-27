@@ -53,9 +53,9 @@ class TableSearcher:
                 file = metadata.get_file(conn, workspace_id, card.file_id)
                 if file is None or not file.tables or not file.tables_file:
                     continue
-                if card.chunk_index >= len(file.tables):
+                if card.table_index is None or card.table_index >= len(file.tables):
                     continue
-                info = file.tables[card.chunk_index]
+                info = file.tables[card.table_index]
                 path = self._store.tables_path(file.tables_file)
                 tables.append(Table(file.id, file.file_name, info, path))
         return _unique_names(tables)

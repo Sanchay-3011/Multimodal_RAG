@@ -103,7 +103,7 @@ class FakeVectors(VectorStore):
         self.files[workspace_id, file_id] = [
             Passage(
                 chunk_id=f"{file_id}-{chunk.index}",
-                chunk_index=chunk.index,
+                table_index=chunk.table_index,
                 file_id=file_id,
                 file_name=file_name,
                 text=chunk.text,

@@ -34,7 +34,7 @@ class EmbeddingModelMismatch(Exception):
 @dataclass(frozen=True)
 class Passage:
     chunk_id: str
-    chunk_index: int
+    table_index: int | None
     file_id: str
     file_name: str
     text: str
@@ -157,6 +157,7 @@ class VectorStore:
                     "page_end": chunk.page_end,
                     "heading_path": chunk.heading_path,
                     "chunk_index": chunk.index,
+                    "table_index": chunk.table_index,
                     "text": chunk.text,
                     _TEXT: chunk.indexed_text(file_name),
                 },
@@ -231,7 +232,7 @@ def _passage(point: models.ScoredPoint) -> Passage:
     payload = point.payload or {}
     return Passage(
         chunk_id=str(point.id),
-        chunk_index=payload["chunk_index"],
+        table_index=payload["table_index"],
         file_id=payload["file_id"],
         file_name=payload["file_name"],
         text=payload["text"],

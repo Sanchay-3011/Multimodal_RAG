@@ -4,9 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 1
-
-_SCHEMA = (
+_VERSION_1 = (
     """
     CREATE TABLE files (
       id            TEXT PRIMARY KEY,
@@ -44,6 +42,20 @@ _SCHEMA = (
     """,
 )
 
+_VERSION_2 = (
+    "ALTER TABLE files ADD COLUMN page_count INTEGER",
+    "ALTER TABLE files ADD COLUMN chunk_count INTEGER",
+    # Files accepted before search existed still need to be indexed.
+    """
+    UPDATE jobs SET state = 'queued', attempts = 0, started_at = NULL, finished_at = NULL
+      WHERE state = 'ready'
+    """,
+)
+
+# Entry N upgrades the database from version N to N + 1.
+_MIGRATIONS = (_VERSION_1, _VERSION_2)
+SCHEMA_VERSION = len(_MIGRATIONS)
+
 
 def now_ms() -> int:
     return time.time_ns() // 1_000_000
@@ -76,18 +88,17 @@ def transaction(db_path: Path) -> Iterator[sqlite3.Connection]:
 
 
 def init_db(db_path: Path) -> None:
-    """Create the schema if needed. The API and worker may both call this at once."""
+    """Create or upgrade the schema. The API and worker may both call this at once."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with connect(db_path) as conn:
         conn.execute("PRAGMA journal_mode = WAL")
     with transaction(db_path) as conn:
         version: int = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version == SCHEMA_VERSION:
-            return
-        if version != 0:
+        if version > SCHEMA_VERSION:
             raise RuntimeError(
                 f"{db_path} has schema version {version}, but this code expects {SCHEMA_VERSION}"
             )
-        for statement in _SCHEMA:
-            conn.execute(statement)
+        for migration in _MIGRATIONS[version:]:
+            for statement in migration:
+                conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

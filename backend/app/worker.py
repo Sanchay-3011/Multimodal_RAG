@@ -2,23 +2,38 @@
 
 import logging
 import signal
+import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 from app.config import Settings
 from app.ingestion.detect import ValidationFailed, validate_file
+from app.ingestion.index import index_file
+from app.ingestion.parse import DocumentParser, ParserConfig
+from app.llm.embeddings import Embedder
+from app.services import create_vector_store
 from app.storage import metadata
 from app.storage.db import connect, init_db, transaction
 from app.storage.file_store import FileStore
 from app.storage.metadata import ClaimedJob
+from app.storage.vectors import IndexUnavailable, VectorStore
 
 logger = logging.getLogger(__name__)
 
 
 class Worker:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        parser: DocumentParser,
+        embedder: Embedder,
+        vectors: VectorStore,
+    ) -> None:
         self._settings = settings
+        self._parser = parser
+        self._embedder = embedder
+        self._vectors = vectors
         self._store = FileStore(settings.data_dir)
         self._lease_ms = int(settings.worker_lease_seconds * 1000)
 
@@ -30,6 +45,7 @@ class Worker:
             removed = self._store.remove_orphans(lambda name: metadata.file_exists(conn, name))
         if removed:
             logger.info("removed %d orphaned files", removed)
+        self._vectors.prepare()
 
     def run(self, stop: threading.Event) -> None:
         logger.info("worker started, data in %s", self._settings.data_dir)
@@ -67,10 +83,25 @@ class Worker:
                 max_unpacked_bytes=self._settings.max_unpacked_bytes,
                 max_archive_entries=self._settings.max_archive_entries,
             )
+            parsed = index_file(
+                job,
+                self._store.raw_path(job.file_id),
+                detected_type,
+                self._parser,
+                self._embedder,
+                self._vectors,
+            )
         except ValidationFailed as exc:
             self._fail(job, exc.code, exc.message)
         except FileNotFoundError:
             self._fail(job, "file_missing", "The stored file is missing. Upload it again.")
+        except IndexUnavailable:
+            logger.exception("index unavailable job_id=%s file_id=%s", *_ids(job))
+            self._fail(
+                job,
+                "index_unavailable",
+                "The search index was not available. Upload it again to retry.",
+            )
         except Exception:
             logger.exception("job crashed job_id=%s file_id=%s", *_ids(job))
             self._fail(
@@ -80,19 +111,38 @@ class Worker:
             )
         else:
             with transaction(self._settings.db_path) as conn:
-                owned = metadata.mark_ready(conn, job, detected_type)
+                owned = metadata.mark_ready(
+                    conn, job, detected_type, parsed.page_count, len(parsed.chunks)
+                )
             if owned:
-                logger.info("job ready job_id=%s file_id=%s type=%s", *_ids(job), detected_type)
+                logger.info(
+                    "job ready job_id=%s file_id=%s type=%s pages=%s chunks=%d",
+                    *_ids(job),
+                    detected_type,
+                    parsed.page_count,
+                    len(parsed.chunks),
+                )
             else:
                 self._discard(job)
 
     def _fail(self, job: ClaimedJob, code: str, message: str) -> None:
+        self._remove_partial_chunks(job)
         with transaction(self._settings.db_path) as conn:
             owned = metadata.mark_failed(conn, job, code, message)
         if owned:
             logger.warning("job failed job_id=%s file_id=%s code=%s", *_ids(job), code)
         else:
             self._discard(job)
+
+    def _remove_partial_chunks(self, job: ClaimedJob) -> None:
+        with transaction(self._settings.db_path) as conn:
+            if not metadata.renew_lease(conn, job, self._lease_ms):
+                return  # the chunks belong to the new owner now
+        try:
+            self._vectors.delete_file(job.workspace_id, job.file_id)
+        except IndexUnavailable:
+            # Search ignores files that aren't ready, and a retry replaces the chunks.
+            logger.warning("could not remove chunks of file_id=%s", job.file_id)
 
     def _discard(self, job: ClaimedJob) -> None:
         """The job was deleted or taken over while we worked, so drop the result."""
@@ -101,6 +151,7 @@ class Worker:
             exists = metadata.file_exists(conn, job.file_id)
         if not exists:
             self._store.delete_raw(job.file_id)
+            self._vectors.delete_file(job.workspace_id, job.file_id)
 
     @contextmanager
     def _heartbeat(self, job: ClaimedJob) -> Iterator[None]:
@@ -135,9 +186,20 @@ def main() -> None:
     # Finish the current job, then exit.
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    worker = Worker(Settings())
-    worker.prepare()
-    worker.run(stop)
+    settings = Settings()
+    embedder = Embedder(settings.embedding_model)
+    parser = DocumentParser(
+        ParserConfig(settings.embedding_model, settings.chunk_max_tokens, settings.max_pages),
+        settings.parse_timeout_seconds,
+    )
+    worker = Worker(settings, parser, embedder, create_vector_store(settings, embedder))
+    try:
+        worker.prepare()
+        worker.run(stop)
+    except IndexUnavailable:
+        sys.exit(f"Qdrant is not reachable at {settings.qdrant_url}. Run: docker compose up -d")
+    finally:
+        parser.close()
 
 
 if __name__ == "__main__":

@@ -7,10 +7,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import MIB, Settings
+from app.main import create_app
 from app.storage import metadata
 from app.worker import Worker
-from tests.conftest import get_job, incoming_files, raw_files, upload
-from tests.samples import PNG
+from tests.conftest import Build, get_job, incoming_files, raw_files, upload
 
 
 def error_code(client: TestClient, name: str, content: bytes, status: int) -> str:
@@ -19,7 +19,7 @@ def error_code(client: TestClient, name: str, content: bytes, status: int) -> st
 
 
 def test_health(client: TestClient) -> None:
-    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/health").json() == {"status": "ok", "qdrant": "ok"}
 
 
 def test_upload_queues_a_job_and_stores_the_file(client: TestClient, settings: Settings) -> None:
@@ -122,31 +122,29 @@ def test_concurrent_uploads_of_the_same_file(client: TestClient, settings: Setti
 
 
 def test_failed_file_can_be_renamed_and_retried(client: TestClient, worker: Worker) -> None:
-    first = upload(client, "photo.pdf", PNG)
+    first = upload(client, "notes.pdf", b"plain text")
     worker.run_once()
     assert get_job(client, first["job_id"])["state"] == "failed"
 
-    second = upload(client, "photo.png", PNG)
+    second = upload(client, "notes.txt", b"plain text")
     assert second["file_id"] == first["file_id"]
     assert second["job_id"] != first["job_id"]
     worker.run_once()
     files = client.get("/workspaces/ws1/files").json()["files"]
     assert len(files) == 1
-    assert files[0]["file_name"] == "photo.png"
-    assert files[0]["detected_type"] == "png"
+    assert files[0]["file_name"] == "notes.txt"
+    assert files[0]["detected_type"] == "txt"
     assert files[0]["job"]["state"] == "ready"
 
 
 def test_database_failure_leaves_no_file_behind(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+    settings: Settings, build: Build, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.main import create_app
-
     def broken(*_: object) -> str:
         raise sqlite3.OperationalError("disk full")
 
     monkeypatch.setattr(metadata, "insert_job", broken)
-    with TestClient(create_app(settings), raise_server_exceptions=False) as client:
+    with TestClient(create_app(settings, build), raise_server_exceptions=False) as client:
         assert error_code(client, "a.txt", b"x", 500) == "internal_error"
         assert client.get("/workspaces/ws1/files").json() == {"files": []}
     assert raw_files(settings) == incoming_files(settings) == []

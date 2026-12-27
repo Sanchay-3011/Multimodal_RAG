@@ -1,7 +1,9 @@
 """All file and job queries. Every query made for a user filters by workspace_id."""
 
+import json
 import sqlite3
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -34,12 +36,16 @@ class FileRecord:
     size_bytes: int
     detected_type: str | None
     created_at: int
+    page_count: int | None = None
+    chunk_count: int | None = None
 
 
 @dataclass(frozen=True)
 class ClaimedJob:
     job_id: str
     file_id: str
+    workspace_id: str
+    file_name: str
     extension: str
     attempts: int
     claim_token: str
@@ -55,6 +61,8 @@ def _file(row: sqlite3.Row) -> FileRecord:
         size_bytes=row["size_bytes"],
         detected_type=row["detected_type"],
         created_at=row["created_at"],
+        page_count=row["page_count"],
+        chunk_count=row["chunk_count"],
     )
 
 
@@ -97,7 +105,8 @@ def rename_for_retry(
     conn: sqlite3.Connection, workspace_id: str, file_id: str, file_name: str, extension: str
 ) -> None:
     conn.execute(
-        "UPDATE files SET file_name = ?, extension = ?, detected_type = NULL"
+        "UPDATE files SET file_name = ?, extension = ?, detected_type = NULL,"
+        " page_count = NULL, chunk_count = NULL"
         " WHERE workspace_id = ? AND id = ?",
         (file_name, extension, workspace_id, file_id),
     )
@@ -131,6 +140,18 @@ def delete_file(conn: sqlite3.Connection, workspace_id: str, file_id: str) -> bo
         "DELETE FROM files WHERE workspace_id = ? AND id = ?", (workspace_id, file_id)
     )
     return cursor.rowcount > 0
+
+
+def ready_file_ids(
+    conn: sqlite3.Connection, workspace_id: str, file_ids: Iterable[str]
+) -> set[str]:
+    """Return which of these files exist in the workspace and finished indexing."""
+    rows = conn.execute(
+        "SELECT DISTINCT file_id FROM jobs WHERE workspace_id = ? AND state = 'ready'"
+        " AND file_id IN (SELECT value FROM json_each(?))",
+        (workspace_id, json.dumps(list(file_ids))),
+    ).fetchall()
+    return {row["file_id"] for row in rows}
 
 
 def file_exists(conn: sqlite3.Connection, file_id: str) -> bool:
@@ -185,10 +206,18 @@ def claim_next_job(conn: sqlite3.Connection, lease_ms: int, max_attempts: int) -
     if not rows:
         return None
     row = rows[0]
-    extension: str = conn.execute(
-        "SELECT extension FROM files WHERE id = ?", (row["file_id"],)
-    ).fetchone()["extension"]
-    return ClaimedJob(row["id"], row["file_id"], extension, row["attempts"], token)
+    file = conn.execute(
+        "SELECT workspace_id, file_name, extension FROM files WHERE id = ?", (row["file_id"],)
+    ).fetchone()
+    return ClaimedJob(
+        job_id=row["id"],
+        file_id=row["file_id"],
+        workspace_id=file["workspace_id"],
+        file_name=file["file_name"],
+        extension=file["extension"],
+        attempts=row["attempts"],
+        claim_token=token,
+    )
 
 
 def renew_lease(conn: sqlite3.Connection, job: ClaimedJob, lease_ms: int) -> bool:
@@ -200,7 +229,13 @@ def renew_lease(conn: sqlite3.Connection, job: ClaimedJob, lease_ms: int) -> boo
     return cursor.rowcount > 0
 
 
-def mark_ready(conn: sqlite3.Connection, job: ClaimedJob, detected_type: str) -> bool:
+def mark_ready(
+    conn: sqlite3.Connection,
+    job: ClaimedJob,
+    detected_type: str,
+    page_count: int | None,
+    chunk_count: int,
+) -> bool:
     """Finish a job. Returns False if this worker no longer owns it."""
     cursor = conn.execute(
         "UPDATE jobs SET state = 'ready', finished_at = ?, claim_token = NULL,"
@@ -210,7 +245,10 @@ def mark_ready(conn: sqlite3.Connection, job: ClaimedJob, detected_type: str) ->
     )
     if cursor.rowcount == 0:
         return False
-    conn.execute("UPDATE files SET detected_type = ? WHERE id = ?", (detected_type, job.file_id))
+    conn.execute(
+        "UPDATE files SET detected_type = ?, page_count = ?, chunk_count = ? WHERE id = ?",
+        (detected_type, page_count, chunk_count, job.file_id),
+    )
     return True
 
 

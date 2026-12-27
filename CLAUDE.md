@@ -7,7 +7,7 @@ Users upload any mix of structured data (CSV, XLSX, JSON, Parquet) and unstructu
 Structured and unstructured data take different paths. Don't merge them.
 
 - **Structured → SQL.** Load tables into DuckDB and answer with generated SQL. Never chunk and embed rows: vector search can't count, sum, filter or join. Embed only a **table card** (name, columns, types, sample values, short description) so the router can find the right table.
-- **Unstructured → hybrid retrieval.** Dense + sparse (BM25) search, fused with RRF, then reranked.
+- **Unstructured → hybrid retrieval.** Dense + BM25 search, fused with RRF, then reranked. BM25 is Qdrant's own text index, with word rarity counted per workspace, not sparse vectors.
 - **Images → caption for search, pixels for answers.** Embed a VLM-written caption plus OCR text, but pass the original image to the LLM when answering.
 - **Video → timestamped segments.** Turn each video into segments holding transcript + keyframe captions, and index those like text. Never embed or send a whole video. Audio files use the same path without keyframes.
 
@@ -16,9 +16,11 @@ Structured and unstructured data take different paths. Don't merge them.
 | Layer | Choice |
 |---|---|
 | Backend | Python 3.12, FastAPI, Pydantic v2, `uv` |
-| Parsing | Docling (layout, tables, OCR) |
+| Parsing | Docling (layout, tables), RapidOCR on ONNX Runtime for scans (its PyTorch model file fails PyTorch's safe loading) |
 | Video and audio | ffmpeg, PySceneDetect (keyframes), faster-whisper (transcripts) |
-| Vector store | Qdrant (dense + sparse in one collection) |
+| Vector store | Qdrant (dense vectors + a BM25 text index in one collection) |
+| LLM | Groq API (`groq` SDK): Qwen 3.8 27B answers (a Groq preview model, so it can be withdrawn at short notice), GPT-OSS 20B rewrites questions |
+| Embeddings, reranker | Local with sentence-transformers and PyTorch: Qwen3-Embedding-0.6B, bge-reranker-v2-m3 |
 | Structured store | DuckDB, one file per uploaded dataset |
 | Metadata and jobs | SQLite (WAL mode) |
 | Frontend | Next.js, TypeScript, Tailwind |
@@ -63,8 +65,9 @@ docker-compose.yml  # qdrant
 7. Deleting a file removes its raw file, vectors, DuckDB file and metadata.
 
 **Unstructured**
-- Chunk along document structure (headings, sections), about 500 tokens with about 10% overlap. Tune using evals.
-- Prepend the document title and heading path to the chunk text before embedding.
+- Chunk along document structure (headings, sections), up to 512 tokens. No overlap: Docling's chunker has no option for it. Add it only if evals show answers lost at chunk boundaries.
+- Parse in a child process with a page limit and a timeout, so a file that crashes or hangs the parser fails one job, not the worker.
+- Prepend the document title and heading path to the chunk text before embedding. Docling puts all PDF headings on one level unless `heading_hierarchy_options` is on. Without it, chunks lose which product or part they belong to, and answers mix them up.
 - Never split a table across chunks without repeating its header row.
 - Tables inside documents: index as Markdown. If a table is clean and has 10+ rows, also load it into DuckDB.
 - Extract embedded figures and send them through the image path, linked to their page.
@@ -95,9 +98,10 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 - Video hits: pass the segment transcript plus at most 3 keyframes to the LLM, and include the neighbouring segments when the answer may cross a boundary.
 - SQL path: table cards → generate SQL → validate → execute → on error, feed the error back and retry, max 2 times.
 - The LLM never does arithmetic over raw rows. Numbers come from SQL.
-- If the evidence doesn't support an answer, say so. Don't fall back to the model's own knowledge.
-- Citations: file + page for documents, file + table + the SQL used for structured data, thumbnail for images, file + timestamp for video and audio. Check in code that every cited ID was actually retrieved.
-- Stream answers over SSE.
+- If the evidence doesn't support an answer, say so. Don't fall back to the model's own knowledge. The model replies `NO_ANSWER`, which becomes status `no_evidence`. An answer without a valid citation gets status `unsupported`.
+- Search ignores chunks of files that aren't `ready` in SQLite.
+- Citations: file + page for PDF and PPTX, file + heading for other documents (they have no fixed pages), file + table + the SQL used for structured data, thumbnail for images, file + timestamp for video and audio. Passages are numbered and the model cites `[n]`; code removes any number that wasn't supplied. That proves a passage was retrieved, not that it supports the claim, so evals must check support.
+- Stream answers over SSE: `text`, `citation`, then `done` or `error`. The client sends the chat history with each question.
 
 ## Security (non-negotiable)
 
@@ -119,6 +123,8 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 - Video costs add up through keyframe captions. Log the frame count and caption cost per file.
 - Stream uploads to disk; never read a whole video into memory. The media endpoint must support HTTP Range requests or seeking won't work.
 - Whisper can invent text over silence or music. Enable VAD filtering.
+- File types whose phase isn't built yet fail with `not_supported_yet`. Uploading them again retries them.
+- Groq's free plan allows about one question a minute. Its limits apply to the whole organization.
 - Changing the embedding model means re-indexing everything. Store the model name with the collection and refuse to mix.
 
 ## Commands
@@ -128,11 +134,12 @@ Create these as you build, and keep this list accurate.
 ```bash
 docker compose up -d                              # Qdrant (ffmpeg must also be installed)
 cd backend && uv sync
-uv run uvicorn app.main:app --reload              # API
+uv run uvicorn app.main:create_app --factory              # API
 uv run python -m app.worker                       # ingestion worker
 uv run pytest
-uv run ruff check . && uv run ruff format . && uv run mypy app tests
-uv run python -m evals.run                        # RAG evals
+uv run ruff check . && uv run ruff format . && uv run mypy app tests evals
+uv run python -m evals.run                        # search evals, free
+uv run python -m evals.run --answers              # also answer evals, uses Groq quota
 cd frontend && npm run dev
 ```
 
@@ -146,9 +153,9 @@ cd frontend && npm run dev
 
 ## Evals
 
-Keep at least 30 golden questions in `evals/`, covering: text lookup, SQL aggregation, image questions, video questions (spoken and visual-only), mixed SQL + document questions, and unanswerable questions.
+Start with about 20 golden questions on text documents (Phase 2) and grow the set with each phase. By Phase 8, keep at least 30 in `evals/`, covering: text lookup, SQL aggregation, image questions, video questions (spoken and visual-only), mixed SQL + document questions, and unanswerable questions.
 
-Track routing accuracy, retrieval recall@6, SQL result correctness, answer faithfulness and correct refusals. For video, also check that the cited timestamp contains the answer. Run evals before and after any change to chunking, prompts, retrieval or models, and report both numbers. Don't claim an improvement without them.
+Track routing accuracy, retrieval recall@6, SQL result correctness, answer faithfulness and correct refusals. For video, also check that the cited timestamp contains the answer. Run evals before and after any change to chunking, prompts, retrieval or models, and report both numbers. Don't claim an improvement without them. Read the answers too, not only the scores: list near-miss values under `wrong` in `golden.jsonl`, or a wrong answer can pass.
 
 ## Build order
 

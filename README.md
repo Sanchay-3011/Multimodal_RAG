@@ -3,26 +3,36 @@
 Upload structured and unstructured files, then ask questions about them with cited answers.
 The full design is in [CLAUDE.md](CLAUDE.md).
 
-**Status: Phase 1.** Files can be uploaded, checked, tracked and deleted. Parsing, search and
-chat are not built yet.
+**Status: Phase 2.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
+answers with checked citations. Tables, images, audio, video and the web interface come in later
+phases. Those files can be uploaded, but their jobs fail with "can't be searched yet".
 
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 if needed
-- Docker, for Qdrant (nothing uses it until Phase 2)
+- Docker, for Qdrant
+- A [Groq API key](https://console.groq.com/keys), for chat answers only
+- About 10 GB of free disk space. An NVIDIA GPU is optional but makes search much faster.
 
 ## Run
 
 ```bash
 docker compose up -d
+cp .env.example .env                                # then set GROQ_API_KEY in .env
 cd backend
 uv sync
-uv run uvicorn app.main:app --reload    # API on http://127.0.0.1:8000, docs at /docs
-uv run python -m app.worker             # in a second terminal, also from backend/
+uv run uvicorn app.main:create_app --factory        # API on http://127.0.0.1:8000, docs at /docs
+uv run python -m app.worker                         # in a second terminal, also from backend/
 ```
 
-Settings are optional. To change them, copy `.env.example` to `.env` in the project root.
+The first start downloads the embedding and reranking models (about 3.5 GB), and the first PDF
+downloads Docling's layout and OCR models. If `uv sync` times out on a slow connection, set
+`UV_HTTP_TIMEOUT=600` and run it again.
+
 Data goes to `~/.multimodal_rag`. Keep it out of OneDrive and similar synced folders.
+
+**What leaves your computer:** each question, recent chat history and the few best-matching
+passages go to Groq. Whole files, embeddings and searches stay local.
 
 There is no authentication. Workspaces keep files apart but do not protect them, so don't
 expose the API beyond your own machine.
@@ -35,8 +45,13 @@ In PowerShell, use `curl.exe` instead of `curl`.
 curl -F "file=@report.pdf" http://127.0.0.1:8000/workspaces/demo/files
 curl http://127.0.0.1:8000/workspaces/demo/jobs/JOB_ID
 curl http://127.0.0.1:8000/workspaces/demo/files
+curl -N http://127.0.0.1:8000/workspaces/demo/chat -H "Content-Type: application/json" -d "{\"question\": \"What is this about?\"}"
 curl -X DELETE http://127.0.0.1:8000/workspaces/demo/files/FILE_ID
 ```
+
+The chat reply is a stream of events: `text`, `citation`, then `done` with a status, or `error`.
+The status is `answered`, `no_evidence` (your files don't say) or `unsupported` (an answer came
+back without a valid citation, so don't trust it).
 
 A job moves from `queued` to `processing`, then to `ready` or `failed` with a reason. If the
 worker dies mid-job, the job is picked up again about 30 seconds later, up to 3 attempts.
@@ -45,6 +60,8 @@ worker dies mid-job, the job is picked up again about 30 seconds later, up to 3 
 
 ```bash
 cd backend
-uv run pytest
-uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
+uv run pytest                    # tests of the vector store are skipped if Qdrant is off
+uv run ruff check . && uv run ruff format --check . && uv run mypy app tests evals
+uv run python -m evals.run       # search quality on the golden questions, free
+uv run python -m evals.run --answers    # also answer quality, uses Groq quota
 ```

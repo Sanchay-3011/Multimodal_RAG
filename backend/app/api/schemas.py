@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 from app.storage.metadata import FileRecord, JobRecord, JobState
 
@@ -47,6 +49,8 @@ class FileOut(BaseModel):
     size_bytes: int
     sha256: str
     detected_type: str | None
+    page_count: int | None
+    chunk_count: int | None
     created_at: int
     job: JobOut
 
@@ -58,6 +62,8 @@ class FileOut(BaseModel):
             size_bytes=file.size_bytes,
             sha256=file.sha256,
             detected_type=file.detected_type,
+            page_count=file.page_count,
+            chunk_count=file.chunk_count,
             created_at=file.created_at,
             job=JobOut.from_record(job),
         )
@@ -75,4 +81,15 @@ class UploadAccepted(BaseModel):
 
 
 class Health(BaseModel):
-    status: str
+    status: Literal["ok", "degraded"]
+    qdrant: Literal["ok", "unreachable"]
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    history: list[ChatTurn] = Field(default=[], max_length=50)

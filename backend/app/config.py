@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -14,6 +14,22 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=500, gt=0)
     max_unpacked_mb: int = Field(default=2048, gt=0)
     max_archive_entries: int = Field(default=10_000, gt=0)
+    # Model names have no defaults on purpose: they always come from .env.
+    embedding_model: str
+    reranker_model: str
+    llm_model: str
+    llm_rewrite_model: str
+    groq_api_key: SecretStr | None = None
+
+    qdrant_url: str = "http://127.0.0.1:6333"
+    qdrant_collection: str = "chunks"
+
+    max_pages: int = Field(default=500, gt=0)
+    parse_timeout_seconds: float = Field(default=900.0, gt=0)
+    chunk_max_tokens: int = Field(default=512, gt=0)
+    search_candidates: int = Field(default=30, gt=0)
+    answer_passages: int = Field(default=6, gt=0)
+
     worker_poll_seconds: float = Field(default=1.0, gt=0)
     worker_lease_seconds: float = Field(default=30.0, gt=0)
     worker_max_attempts: int = Field(default=3, gt=0)

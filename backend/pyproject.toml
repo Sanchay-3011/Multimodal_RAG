@@ -4,10 +4,17 @@ version = "0.1.0"
 description = "Multimodal RAG backend"
 requires-python = "==3.12.*"
 dependencies = [
+    "docling>=2.159.2",
     "fastapi>=0.168.5",
+    "groq>=1.7.0",
+    "onnxruntime>=1.32.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "python-multipart>=0.0.37",
+    "qdrant-client>=1.21.0",
+    "sentence-transformers>=6.3.0",
+    "torch>=2.16.0",
+    "torchvision>=0.29.2",
     "uvicorn>=0.58.0",
 ]
 
@@ -28,6 +35,11 @@ select = ["E", "F", "I", "B", "UP", "SIM", "S", "PTH", "RUF"]
 
 [tool.mypy]
 strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "pypdfium2"
+ignore_missing_imports = true
 
 [dependency-groups]
 dev = [
@@ -36,3 +48,13 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
+
+# The default PyPI build of torch for Windows has no GPU support.
+[tool.uv.sources]
+torch = { index = "pytorch-cu132", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }
+torchvision = { index = "pytorch-cu132", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true

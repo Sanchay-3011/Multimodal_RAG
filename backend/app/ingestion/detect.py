@@ -75,7 +75,7 @@ _OFFICE_PARTS = {
     "xl/workbook.xml": "xlsx",
 }
 
-_BOMS = (
+BOMS = (
     (codecs.BOM_UTF8, "utf-8-sig"),
     (codecs.BOM_UTF16_LE, "utf-16"),
     (codecs.BOM_UTF16_BE, "utf-16"),
@@ -216,7 +216,7 @@ def _check_is_text(path: Path, head: bytes, extension: str) -> str:
     not_text = ValidationFailed(
         "type_mismatch", f"File is named .{extension} but its content is not a recognised format."
     )
-    encoding = next((name for bom, name in _BOMS if head.startswith(bom)), None)
+    encoding = next((name for bom, name in BOMS if head.startswith(bom)), None)
     decoder = codecs.getincrementaldecoder(encoding)() if encoding else None
     control = total = 0
     with path.open("rb") as handle:

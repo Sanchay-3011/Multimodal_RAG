@@ -1,13 +1,18 @@
 """File routes. They are plain functions, so FastAPI runs their disk and database
 work in a thread pool instead of the event loop."""
 
+import logging
+
 from fastapi import APIRouter, Response, UploadFile
 
-from app.api.deps import SettingsDep, StoreDep, WorkspaceId, not_found
+from app.api.deps import SettingsDep, StoreDep, VectorsDep, WorkspaceId, not_found
 from app.api.schemas import FileList, FileOut, UploadAccepted
 from app.ingestion.upload import accept_upload
 from app.storage import metadata
 from app.storage.db import connect, transaction
+from app.storage.vectors import IndexUnavailable
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/files", tags=["files"])
 
@@ -55,10 +60,24 @@ def get_file(workspace_id: WorkspaceId, file_id: str, settings: SettingsDep) -> 
 
 @router.delete("/{file_id}", status_code=204)
 def delete_file(
-    workspace_id: WorkspaceId, file_id: str, settings: SettingsDep, store: StoreDep
+    workspace_id: WorkspaceId,
+    file_id: str,
+    settings: SettingsDep,
+    store: StoreDep,
+    vectors: VectorsDep,
 ) -> None:
+    with connect(settings.db_path) as conn:
+        if metadata.get_file(conn, workspace_id, file_id) is None:
+            raise not_found("File")
+    # Chunks go first: if Qdrant is down, the file stays and the delete can be retried.
+    vectors.delete_file(workspace_id, file_id)
     with transaction(settings.db_path) as conn:
         deleted = metadata.delete_file(conn, workspace_id, file_id)
     if not deleted:
         raise not_found("File")
     store.delete_raw(file_id)
+    try:
+        # The worker may have finished indexing between the two deletes above.
+        vectors.delete_file(workspace_id, file_id)
+    except IndexUnavailable:
+        logger.warning("could not check for late chunks of file_id=%s", file_id)

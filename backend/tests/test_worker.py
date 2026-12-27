@@ -2,6 +2,7 @@ import os
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +13,8 @@ from app.storage import metadata
 from app.storage.db import connect, transaction
 from app.storage.metadata import ClaimedJob
 from app.worker import Worker
-from tests.conftest import get_job, raw_files, upload
+from tests.conftest import get_job, make_worker, raw_files, upload
+from tests.fakes import FakeVectors
 from tests.samples import PNG
 
 
@@ -114,8 +116,8 @@ def test_stale_worker_cannot_overwrite_the_new_owner(
     with transaction(settings.db_path) as conn:
         assert metadata.renew_lease(conn, stale, 1000) is False
         assert metadata.mark_failed(conn, stale, "x", "x") is False
-        assert metadata.mark_ready(conn, stale, "pdf") is False
-        assert metadata.mark_ready(conn, current, "txt") is True
+        assert metadata.mark_ready(conn, stale, "pdf", 1, 1) is False
+        assert metadata.mark_ready(conn, current, "txt", 1, 1) is True
     assert get_job(client, body["job_id"])["state"] == "ready"
 
 
@@ -139,9 +141,12 @@ def test_two_workers_never_share_a_job(client: TestClient, settings: Settings) -
 
 
 def test_heartbeat_keeps_a_slow_job(
-    client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    settings: Settings,
+    vectors: FakeVectors,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    worker = Worker(settings.model_copy(update={"worker_lease_seconds": 0.6}))
+    worker = make_worker(settings.model_copy(update={"worker_lease_seconds": 0.6}), vectors)
 
     def slow(*_: object, **__: object) -> str:
         time.sleep(1.5)
@@ -172,7 +177,9 @@ def test_delete_while_the_worker_has_the_file_open(
     assert client.get("/workspaces/ws1/files").json() == {"files": []}
 
 
-def test_startup_removes_only_old_orphans(client: TestClient, settings: Settings) -> None:
+def test_startup_removes_only_old_orphans(
+    client: TestClient, settings: Settings, vectors: FakeVectors
+) -> None:
     known = upload(client, "a.txt", b"hello")["file_id"]
     raw, incoming = settings.data_dir / "raw", settings.data_dir / "incoming"
     for path in (raw / "old", raw / "new", incoming / "old.part", incoming / "new.part"):
@@ -180,7 +187,7 @@ def test_startup_removes_only_old_orphans(client: TestClient, settings: Settings
     two_hours_ago = time.time() - 7200
     for path in (raw / "old", incoming / "old.part", raw / known):
         os.utime(path, (two_hours_ago, two_hours_ago))
-    Worker(settings).prepare()
+    make_worker(settings, vectors).prepare()
     assert raw_files(settings) == sorted([known, "new"])
     assert [path.name for path in incoming.iterdir()] == ["new.part"]
 
@@ -199,3 +206,111 @@ def test_newer_schema_is_refused(settings: Settings, worker: Worker) -> None:
         conn.execute("PRAGMA user_version = 99")
     with pytest.raises(RuntimeError, match="schema version 99"):
         worker.prepare()
+
+
+def test_indexing_stores_chunks_and_counts(
+    client: TestClient, worker: Worker, vectors: FakeVectors
+) -> None:
+    body = upload(client, "a.txt", b"one\ntwo")
+    worker.run_once()
+    file = client.get(f"/workspaces/ws1/files/{body['file_id']}").json()
+    assert (file["page_count"], file["chunk_count"]) == (1, 2)
+    assert [p.text for p in vectors.files["ws1", body["file_id"]]] == ["one", "two"]
+
+
+def test_types_without_search_support_fail_clearly(client: TestClient, worker: Worker) -> None:
+    body = upload(client, "a.csv", b"id,name\n1,Ann\n")
+    worker.run_once()
+    error = get_job(client, body["job_id"])["error"]
+    assert error["code"] == "not_supported_yet"
+    assert "CSV" in error["message"]
+    assert upload(client, "a.csv", b"id,name\n1,Ann\n")["state"] == "queued"  # can be retried
+
+
+def test_failure_removes_partial_chunks(
+    client: TestClient, worker: Worker, vectors: FakeVectors, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = vectors.replace_file
+
+    def store_then_break(*args: Any) -> None:
+        store(*args)
+        raise ValueError("boom")
+
+    monkeypatch.setattr(vectors, "replace_file", store_then_break)
+    body = upload(client, "a.txt", b"hello")
+    worker.run_once()
+    assert get_job(client, body["job_id"])["state"] == "failed"
+    assert vectors.files == {}
+
+
+def test_index_outage_fails_the_job_with_a_reason(
+    client: TestClient, worker: Worker, vectors: FakeVectors
+) -> None:
+    body = upload(client, "a.txt", b"hello")
+    vectors.available = False
+    worker.run_once()
+    assert get_job(client, body["job_id"])["error"]["code"] == "index_unavailable"
+    assert client.get("/health").json() == {"status": "degraded", "qdrant": "unreachable"}
+
+
+def test_delete_removes_chunks_or_nothing(
+    client: TestClient, worker: Worker, vectors: FakeVectors, settings: Settings
+) -> None:
+    url = f"/workspaces/ws1/files/{upload(client, 'a.txt', b'hello')['file_id']}"
+    worker.run_once()
+    vectors.available = False
+    response = client.delete(url)
+    assert (response.status_code, response.json()["error"]["code"]) == (503, "index_unavailable")
+    assert len(raw_files(settings)) == 1
+    vectors.available = True
+    assert client.delete(url.replace("ws1", "ws2")).status_code == 404
+    assert len(vectors.files) == 1
+    assert client.delete(url).status_code == 204
+    assert vectors.files == {}
+
+
+def test_delete_during_indexing_leaves_no_chunks(
+    client: TestClient, worker: Worker, vectors: FakeVectors, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = upload(client, "a.txt", b"hello")
+    store = vectors.replace_file
+
+    def delete_then_store(*args: Any) -> None:
+        assert client.delete(f"/workspaces/ws1/files/{body['file_id']}").status_code == 204
+        store(*args)
+
+    monkeypatch.setattr(vectors, "replace_file", delete_then_store)
+    worker.run_once()
+    assert vectors.files == {}
+
+
+def test_delete_catches_chunks_written_at_the_last_moment(
+    client: TestClient, worker: Worker, vectors: FakeVectors, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = upload(client, "a.txt", b"hello")
+    remove = vectors.delete_file
+
+    def remove_then_index(workspace_id: str, file_id: str) -> None:
+        remove(workspace_id, file_id)
+        monkeypatch.setattr(vectors, "delete_file", remove)
+        assert worker.run_once() is True  # finishes before the database row is gone
+        assert len(vectors.files) == 1
+
+    monkeypatch.setattr(vectors, "delete_file", remove_then_index)
+    assert client.delete(f"/workspaces/ws1/files/{body['file_id']}").status_code == 204
+    assert vectors.files == {}
+
+
+def test_version_1_database_is_upgraded_and_reindexed(
+    client: TestClient, worker: Worker, settings: Settings
+) -> None:
+    body = upload(client, "a.txt", b"hello")
+    worker.run_once()
+    with connect(settings.db_path) as conn:  # back to how Phase 1 left it
+        conn.execute("ALTER TABLE files DROP COLUMN page_count")
+        conn.execute("ALTER TABLE files DROP COLUMN chunk_count")
+        conn.execute("PRAGMA user_version = 1")
+    worker.prepare()
+    assert get_job(client, body["job_id"])["state"] == "queued"
+    assert worker.run_once() is True
+    assert get_job(client, body["job_id"])["state"] == "ready"

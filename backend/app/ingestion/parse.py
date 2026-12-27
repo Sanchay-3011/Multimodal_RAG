@@ -1,0 +1,235 @@
+"""Parse documents in a child process.
+
+Parsers handle untrusted files with native code, so they can crash or hang. Running them
+in a separate process means that fails one job instead of stopping the worker.
+"""
+
+import io
+import logging
+import multiprocessing
+import signal
+from dataclasses import dataclass
+from multiprocessing.context import SpawnProcess
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from app.ingestion.detect import BOMS, ValidationFailed
+from app.ingestion.document import ParsedDocument
+
+if TYPE_CHECKING:
+    # Pipe ends have a different class on Windows and Linux. This is their shared base.
+    from multiprocessing.connection import _ConnectionBase
+
+    from docling_core.types.doc.document import DoclingDocument
+
+logger = logging.getLogger(__name__)
+
+SEARCHABLE_TYPES = frozenset({"pdf", "docx", "pptx", "html", "md", "txt"})
+_TYPES_WITH_PAGES = frozenset({"pdf", "pptx"})
+
+
+@dataclass(frozen=True)
+class ParserConfig:
+    tokenizer_model: str
+    chunk_max_tokens: int
+    max_pages: int
+
+
+@dataclass(frozen=True)
+class _Request:
+    path: Path
+    kind: str
+
+
+@dataclass(frozen=True)
+class _Failure:
+    code: str
+    message: str
+
+
+class DocumentParser:
+    """Owns the child process. It stays alive between files so its models load once."""
+
+    def __init__(self, config: ParserConfig, timeout_seconds: float) -> None:
+        self._config = config
+        self._timeout = timeout_seconds
+        self._process: SpawnProcess | None = None
+        self._connection: _ConnectionBase[Any, Any] | None = None
+
+    def parse(self, path: Path, kind: str) -> ParsedDocument:
+        connection = self._start()
+        try:
+            connection.send(_Request(path, kind))
+            if not connection.poll(self._timeout):
+                self.close()
+                minutes = self._timeout / 60
+                raise ValidationFailed(
+                    "parse_timeout", f"Reading the file took longer than {minutes:g} minutes."
+                )
+            reply = connection.recv()
+        except (EOFError, OSError) as exc:
+            self.close()
+            raise ValidationFailed(
+                "parse_failed", "The file crashed the document reader. It may be damaged."
+            ) from exc
+        if isinstance(reply, _Failure):
+            raise ValidationFailed(reply.code, reply.message)
+        assert isinstance(reply, ParsedDocument)  # noqa: S101
+        return reply
+
+    def close(self) -> None:
+        if self._connection:
+            self._connection.close()
+        if self._process:
+            self._process.kill()
+            self._process.join()
+        self._connection = self._process = None
+
+    def _start(self) -> "_ConnectionBase[Any, Any]":
+        if self._connection and self._process and self._process.is_alive():
+            return self._connection
+        self.close()
+        context = multiprocessing.get_context("spawn")
+        ours, theirs = context.Pipe()
+        self._process = context.Process(target=_serve, args=(theirs, self._config), daemon=True)
+        self._process.start()
+        theirs.close()  # so that recv() fails, rather than hangs, if the child dies
+        self._connection = ours
+        return ours
+
+
+def _serve(connection: "_ConnectionBase[Any, Any]", config: ParserConfig) -> None:
+    """Child process: answer requests until the worker goes away."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # the worker decides when to stop
+    logging.basicConfig(level=logging.WARNING)
+    reader = _Reader(config)
+    while True:
+        try:
+            request: _Request = connection.recv()
+        except EOFError:
+            return
+        try:
+            connection.send(reader.read(request.path, request.kind))
+        except ValidationFailed as exc:
+            connection.send(_Failure(exc.code, exc.message))
+        except Exception:
+            logger.exception("could not parse %s", request.path.name)
+            connection.send(
+                _Failure("parse_failed", "The file could not be read. It may be damaged.")
+            )
+
+
+class _Reader:
+    """Runs inside the child process, which is why the heavy imports are local."""
+
+    def __init__(self, config: ParserConfig) -> None:
+        from docling.datamodel.base_models import InputFormat
+        from docling.datamodel.pipeline_options import (
+            HeadingHierarchyOptions,
+            PdfPipelineOptions,
+            RapidOcrOptions,
+        )
+        from docling.document_converter import DocumentConverter, PdfFormatOption
+        from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
+        from transformers import AutoTokenizer
+
+        self._config = config
+        # Remote and local resource fetching are off by default, so HTML and Markdown
+        # can't make us read other files or URLs.
+        self._converter = DocumentConverter(
+            allowed_formats=[
+                InputFormat.PDF,
+                InputFormat.DOCX,
+                InputFormat.PPTX,
+                InputFormat.HTML,
+                InputFormat.MD,
+            ],
+            format_options={
+                InputFormat.PDF: PdfFormatOption(
+                    # The PyTorch version of this OCR model can't be loaded safely.
+                    pipeline_options=PdfPipelineOptions(
+                        ocr_options=RapidOcrOptions(backend="onnxruntime"),
+                        # Off by default, which leaves chunks without their parent heading.
+                        heading_hierarchy_options=HeadingHierarchyOptions(enabled=True),
+                    )
+                )
+            },
+        )
+        self._tokenizer = HuggingFaceTokenizer(
+            tokenizer=AutoTokenizer.from_pretrained(config.tokenizer_model),
+            max_tokens=config.chunk_max_tokens,
+        )
+
+    def read(self, path: Path, kind: str) -> ParsedDocument:
+        from app.ingestion.chunk import chunk_document
+
+        if kind == "pdf":
+            _check_pdf(path, self._config.max_pages)
+        document = _plain_text(path) if kind == "txt" else self._convert(path, kind)
+
+        has_pages = kind in _TYPES_WITH_PAGES
+        page_count = len(document.pages) if has_pages else None
+        if page_count and page_count > self._config.max_pages:
+            raise _too_many_pages(page_count, self._config.max_pages)
+        chunks = chunk_document(document, self._tokenizer, has_pages=has_pages)
+        if not chunks:
+            raise ValidationFailed("no_text", "No readable text was found in the file.")
+        return ParsedDocument(chunks, page_count)
+
+    def _convert(self, path: Path, kind: str) -> "DoclingDocument":
+        from docling.datamodel.base_models import DocumentStream
+
+        content = path.read_bytes()
+        if kind == "md":
+            content = decode_text(content).encode()
+        # Stored files have generated names, so give Docling one with an extension.
+        stream = DocumentStream(name=f"document.{kind}", stream=io.BytesIO(content))
+        return self._converter.convert(stream).document
+
+
+def _too_many_pages(count: int, limit: int) -> ValidationFailed:
+    return ValidationFailed("too_many_pages", f"The file has {count} pages. The limit is {limit}.")
+
+
+def _check_pdf(path: Path, max_pages: int) -> None:
+    """Catch locked, broken and huge PDFs before the slow parsing starts."""
+    import pypdfium2
+
+    try:
+        document = pypdfium2.PdfDocument(path)
+    except pypdfium2.PdfiumError as exc:
+        if "password" in str(exc).lower():
+            raise ValidationFailed(
+                "password_protected", "The PDF is password-protected. Remove the password first."
+            ) from exc
+        raise ValidationFailed("corrupt_file", "The PDF is damaged or incomplete.") from exc
+    try:
+        count = len(document)
+    finally:
+        document.close()
+    if count > max_pages:
+        raise _too_many_pages(count, max_pages)
+
+
+def _plain_text(path: Path) -> "DoclingDocument":
+    """Plain text has no markup, so blank lines are its only structure."""
+    from docling_core.types.doc.document import DoclingDocument
+    from docling_core.types.doc.labels import DocItemLabel
+
+    document = DoclingDocument(name="document")
+    text = decode_text(path.read_bytes()).replace("\r\n", "\n")
+    for paragraph in text.split("\n\n"):
+        if paragraph.strip():
+            document.add_text(label=DocItemLabel.PARAGRAPH, text=paragraph.strip())
+    return document
+
+
+def decode_text(content: bytes) -> str:
+    """Decode UTF-8, UTF-16 with a byte order mark, or a legacy Windows file."""
+    for bom, encoding in BOMS:
+        if content.startswith(bom):
+            return content.decode(encoding, errors="replace")
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError:
+        return content.decode("cp1252", errors="replace")

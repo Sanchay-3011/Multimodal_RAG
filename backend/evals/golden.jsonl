@@ -1,0 +1,22 @@
+{"id": "flow-hx350", "question": "What is the maximum flow of the HX-350?", "file": "pump-manual.pdf", "evidence": "140 litres per minute", "answer": ["140"], "wrong": ["\\b40\\b", "\\b75\\b", "\\b260\\b"]}
+{"id": "torque-hx200", "question": "How tight should the anchor bolts of the HX-200 be?", "file": "pump-manual.pdf", "evidence": "14 newton metres", "answer": ["14"], "wrong": ["\\b9\\b", "\\b22\\b", "\\b35\\b"]}
+{"id": "seal-hx500", "question": "Which part number do I order to replace the shaft seal on an HX-500?", "file": "pump-manual.pdf", "evidence": "S-1498", "answer": ["S-1498"], "wrong": ["S-1104", "S-1207", "S-1311"]}
+{"id": "error-e17", "question": "The display shows E17. What do I do?", "file": "pump-manual.pdf", "evidence": "Phase sequence wrong", "answer": ["phase"], "wrong": ["checksum"]}
+{"id": "error-e71", "question": "What does error E71 mean?", "file": "pump-manual.pdf", "evidence": "Firmware checksum error", "answer": ["checksum"], "wrong": ["phase"]}
+{"id": "temp-hx100", "question": "Can I pump water at 65 degrees with the HX-100?", "file": "pump-manual.pdf", "evidence": "hotter than 60 degrees", "answer": ["60"], "wrong": ["\\b70\\b", "\\b80\\b", "\\b95\\b"]}
+{"id": "holiday-carry", "question": "What happens to holiday I don't use this year?", "file": "employee-handbook.docx", "evidence": "31 March", "answer": ["31 March|March 31"], "wrong": []}
+{"id": "allowance-japan", "question": "How much is the half-day allowance for a trip to Japan?", "file": "employee-handbook.docx", "evidence": "36 euros", "answer": ["36"], "wrong": ["\\b71\\b"]}
+{"id": "work-abroad", "question": "How long can I work from abroad?", "file": "employee-handbook.docx", "evidence": "20 days a year", "answer": ["20"], "wrong": []}
+{"id": "sales-asia", "question": "How did sales in Asia develop in the third quarter?", "file": "q3-review.pptx", "evidence": "up 21 percent", "answer": ["21"], "wrong": []}
+{"id": "scrap-rate", "question": "Why did fewer pumps end up as scrap?", "file": "q3-review.pptx", "evidence": "new casting supplier", "answer": ["supplier"], "wrong": []}
+{"id": "api-history", "question": "How far back can I query pump readings?", "file": "telemetry-api.md", "evidence": "24 months", "answer": ["24"], "wrong": []}
+{"id": "api-409", "question": "The API returned 409. Why?", "file": "telemetry-api.md", "evidence": "already registered", "answer": ["already"], "wrong": []}
+{"id": "late-technician", "question": "What do we get if a technician shows up late?", "file": "service-agreement.html", "evidence": "750 euros", "answer": ["750"], "wrong": []}
+{"id": "price-rise", "question": "By how much can the yearly service fee go up?", "file": "service-agreement.html", "evidence": "more than 4 percent", "answer": ["4"], "wrong": []}
+{"id": "vibration-cause", "question": "What caused the shaking at Nordvik?", "file": "site-visit-notes.txt", "evidence": "loose coupling", "answer": ["coupling"], "wrong": []}
+{"id": "german-filter", "question": "How often does the filter on pump 11 need cleaning?", "file": "site-visit-notes.txt", "evidence": "sechs Wochen", "answer": ["six weeks|6 weeks"], "wrong": []}
+{"id": "scan-deviation", "question": "What was the largest deviation on certificate HC-88213?", "file": "calibration-scan.pdf", "evidence": "0.04 bar", "answer": ["0.04"], "wrong": []}
+{"id": "none-ceo", "question": "Who is the CEO of Halden Pumps?", "file": null, "evidence": null, "answer": [], "wrong": []}
+{"id": "none-hx400", "question": "What is the maximum flow of the HX-400?", "file": null, "evidence": null, "answer": [], "wrong": []}
+{"id": "none-world", "question": "What is the capital of Australia?", "file": null, "evidence": null, "answer": [], "wrong": []}
+{"id": "none-pension", "question": "How much does the company pay into my pension?", "file": null, "evidence": null, "answer": [], "wrong": []}

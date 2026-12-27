@@ -2,6 +2,7 @@
 
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -44,9 +45,13 @@ class TableSearcher:
         self._limit = limit
         self._limits = limits
 
-    def find(self, workspace_id: str, question: str) -> list[Table]:
+    def find(
+        self, workspace_id: str, question: str, files: Sequence[str] | None = None
+    ) -> list[Table]:
         """Find the best tables. Blocking, so call it from a worker thread."""
-        cards = self._searcher.search(workspace_id, question, self._limit, modalities=("table",))
+        cards = self._searcher.search(
+            workspace_id, question, self._limit, modalities=("table",), files=files
+        )
         tables: list[Table] = []
         with connect(self._db_path) as conn:
             for card in cards:

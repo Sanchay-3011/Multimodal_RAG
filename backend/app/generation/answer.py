@@ -37,6 +37,14 @@ MAX_LOOKUP_CHARS = 300
 
 
 @dataclass(frozen=True)
+class Scope:
+    """Where to look for an answer."""
+
+    workspace_id: str
+    files: Sequence[str] | None = None  # None means all files
+
+
+@dataclass(frozen=True)
 class Citation:
     number: int
     source: Passage | TableAnswer
@@ -105,6 +113,7 @@ class Answerer:
         question: str,
         history: list[Message],
         source: SourceKind = "auto",
+        files: Sequence[str] | None = None,  # None means all files
     ) -> AsyncIterator[Event]:
         started = time.perf_counter()
         outcome = _Outcome()
@@ -114,7 +123,7 @@ class Answerer:
             )
             outcome.usage += usage
             question = rewritten.strip() or question
-        sources = await self._gather(workspace_id, question, source, outcome)
+        sources = await self._gather(Scope(workspace_id, files), question, source, outcome)
         if sources:
             async for event in self._write(question, sources, outcome):
                 yield event
@@ -135,12 +144,12 @@ class Answerer:
         yield Done(outcome.status, question, outcome.usage, outcome.route)
 
     async def _gather(
-        self, workspace_id: str, question: str, source: SourceKind, outcome: _Outcome
+        self, scope: Scope, question: str, source: SourceKind, outcome: _Outcome
     ) -> list[Passage | TableAnswer]:
         """Collect the evidence for an answer, from the tables, the documents or both."""
         # Searching is local and cheap, so look in both places before choosing.
-        tables = [] if source == "documents" else await self._find_tables(workspace_id, question)
-        passages = [] if source == "tables" else await self._search(workspace_id, question)
+        tables = [] if source == "documents" else await self._find_tables(scope, question)
+        passages = [] if source == "tables" else await self._search(scope, question)
         route, usage = await choose_route(
             self._llm, self._models.router, question, tables, passages
         )
@@ -154,7 +163,7 @@ class Answerer:
             return [found] if found else []
 
         if route.document_question != question:
-            passages = await self._search(workspace_id, route.document_question)
+            passages = await self._search(scope, route.document_question)
         context = passages if route.order == "documents_first" else []
         result: TableAnswer | None = None
         try:
@@ -165,24 +174,26 @@ class Answerer:
             logger.warning("no working query, answering from the documents alone")
         if result and route.order == "tables_first":
             passages = await self._search(
-                workspace_id, f"{route.document_question} {_result_text(result)}"
+                scope, f"{route.document_question} {_result_text(result)}"
             )
         return [*([result] if result else []), *passages]
 
     async def route(self, workspace_id: str, question: str) -> Route:
         """Choose a route without answering, so that evals can check it."""
-        tables = await self._find_tables(workspace_id, question)
-        passages = await self._search(workspace_id, question)
+        tables = await self._find_tables(Scope(workspace_id), question)
+        passages = await self._search(Scope(workspace_id), question)
         route, _ = await choose_route(self._llm, self._models.router, question, tables, passages)
         return route
 
-    async def _find_tables(self, workspace_id: str, question: str) -> list[Table]:
-        return await asyncio.to_thread(self._tables.find, workspace_id, question)
+    async def _find_tables(self, scope: Scope, question: str) -> list[Table]:
+        return await asyncio.to_thread(self._tables.find, scope.workspace_id, question, scope.files)
 
-    async def _search(self, workspace_id: str, question: str) -> list[Passage]:
+    async def _search(self, scope: Scope, question: str) -> list[Passage]:
         def find() -> list[Passage]:
-            found = self._searcher.search(workspace_id, question, self._passages)
-            return found + self._searcher.neighbours(workspace_id, found)
+            found = self._searcher.search(
+                scope.workspace_id, question, self._passages, files=scope.files
+            )
+            return found + self._searcher.neighbours(scope.workspace_id, found)
 
         return await asyncio.to_thread(find)
 

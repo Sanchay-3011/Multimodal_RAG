@@ -59,8 +59,20 @@ export type QueryCitation = {
 };
 
 export type Citation = PassageCitation | QueryCitation;
-export type SourceKind = "auto" | "documents" | "tables";
 export type AnswerStatus = "answered" | "no_evidence" | "unsupported";
+export type TurnStatus = AnswerStatus | "working" | "failed" | "stopped";
+
+export type ChatSummary = { id: string; title: string; updated_at: number };
+
+export type SavedTurn = {
+  id: string;
+  question: string;
+  status: TurnStatus;
+  text: string;
+  error: string | null;
+  citations: Citation[];
+  file_ids: string[] | null;
+};
 
 export type ChatEvent =
   | { event: "text"; data: { text: string } }
@@ -70,6 +82,7 @@ export type ChatEvent =
 
 const UNREACHABLE = "The server can't be reached. Is the API running?";
 
+const chatsUrl = (workspace: string) => `${API_URL}/workspaces/${workspace}/chats`;
 const filesUrl = (workspace: string) => `${API_URL}/workspaces/${workspace}/files`;
 
 export const contentUrl = (workspace: string, fileId: string) =>
@@ -95,7 +108,10 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new Error(UNREACHABLE);
   }
-  if (!response.ok) throw new Error(messageFrom(await response.text()));
+  if (!response.ok) {
+    const problem = new Error(messageFrom(await response.text()));
+    throw Object.assign(problem, { status: response.status });
+  }
   return response;
 }
 
@@ -106,6 +122,20 @@ export async function listFiles(workspace: string): Promise<StoredFile[]> {
 
 export async function deleteFile(workspace: string, fileId: string): Promise<void> {
   await request(`${filesUrl(workspace)}/${fileId}`, { method: "DELETE" });
+}
+
+export async function listChats(workspace: string): Promise<ChatSummary[]> {
+  const response = await request(chatsUrl(workspace), { cache: "no-store" });
+  return ((await response.json()) as { chats: ChatSummary[] }).chats;
+}
+
+export async function getTurns(workspace: string, chatId: string): Promise<SavedTurn[]> {
+  const response = await request(`${chatsUrl(workspace)}/${chatId}`, { cache: "no-store" });
+  return ((await response.json()) as { turns: SavedTurn[] }).turns;
+}
+
+export async function deleteChat(workspace: string, chatId: string): Promise<void> {
+  await request(`${chatsUrl(workspace)}/${chatId}`, { method: "DELETE" });
 }
 
 /** Upload one file. fetch() can't report upload progress, so this uses XMLHttpRequest. */
@@ -134,14 +164,20 @@ export function uploadFile(
 export async function* ask(
   workspace: string,
   question: string,
-  source: SourceKind,
+  chatId: string,
+  fileIds: string[],
   history: Turn[],
   signal: AbortSignal,
 ): AsyncGenerator<ChatEvent> {
   const response = await request(`${API_URL}/workspaces/${workspace}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, source, history }),
+    body: JSON.stringify({
+      question,
+      history,
+      chat_id: chatId,
+      file_ids: fileIds.length ? fileIds : null,
+    }),
     signal,
   });
   if (!response.body) throw new Error("The server sent an empty answer.");

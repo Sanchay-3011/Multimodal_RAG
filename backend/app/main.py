@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app.api import chat, files, jobs
+from app.api import chat, chats, files, jobs
 from app.api.body_limit import BodyLimitMiddleware
 from app.api.deps import SettingsDep, VectorsDep
 from app.api.local_only import LocalOnlyMiddleware
@@ -17,7 +17,8 @@ from app.api.schemas import ErrorDetail, ErrorResponse, Health
 from app.config import MIB, Settings
 from app.ingestion.upload import UploadRejected, too_large
 from app.services import Services, create_services
-from app.storage.db import connect, init_db
+from app.storage.chats import stop_unfinished
+from app.storage.db import connect, init_db, transaction
 from app.storage.file_store import FileStore
 from app.storage.vectors import IndexUnavailable
 
@@ -49,6 +50,8 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         store.create_dirs()
         init_db(settings.db_path)
+        with transaction(settings.db_path) as conn:
+            stop_unfinished(conn)
         services = await asyncio.to_thread(build_services, settings)
         app.state.services = services
         yield
@@ -70,6 +73,7 @@ def create_app(
     app.include_router(files.router)
     app.include_router(jobs.router)
     app.include_router(chat.router)
+    app.include_router(chats.router)
 
     @app.get("/health")
     def health(settings: SettingsDep, vectors: VectorsDep) -> Health:

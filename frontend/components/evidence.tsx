@@ -7,6 +7,7 @@ import {
   type Citation,
   type PassageCitation,
   type QueryCitation,
+  type StoredFile,
 } from "@/lib/api";
 import { clock } from "@/lib/clock";
 import { SafeMarkdown } from "./answer";
@@ -18,10 +19,12 @@ const HAS_TABLE = /^\|[-:| ]+\|$/m;
 export function Evidence({
   workspace,
   citation,
+  files,
   onClose,
 }: {
   workspace: string;
   citation: Citation;
+  files: StoredFile[] | null;
   onClose: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
@@ -52,7 +55,11 @@ export function Evidence({
       </div>
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 pb-5">
       {citation.kind === "passage" ? (
-        <Passage workspace={workspace} citation={citation} />
+        <Passage
+          workspace={workspace}
+          citation={citation}
+          isDeleted={files !== null && !files.some((file) => file.id === citation.file_id)}
+        />
       ) : (
         <Query citation={citation} />
       )}
@@ -61,7 +68,15 @@ export function Evidence({
   );
 }
 
-function Passage({ workspace, citation }: { workspace: string; citation: PassageCitation }) {
+function Passage({
+  workspace,
+  citation,
+  isDeleted,
+}: {
+  workspace: string;
+  citation: PassageCitation;
+  isDeleted: boolean;
+}) {
   const { page, page_end: last, start_ms: start, end_ms: end } = citation;
   const isRecording = citation.modality === "video" || citation.modality === "audio";
   const times = start !== null && end !== null && `${clock(start)} to ${clock(end)}`;
@@ -75,6 +90,9 @@ function Passage({ workspace, citation }: { workspace: string; citation: Passage
         <p className="text-muted">
           {[times, pages, citation.heading_path.join(" › ")].filter(Boolean).join(" · ")}
         </p>
+        {isDeleted ? (
+          <p className="text-warn">This file was deleted. Only the quoted text is left.</p>
+        ) : (
         <a
           href={isPdf && page ? `${url}#page=${page}` : url}
           target="_blank"
@@ -83,15 +101,16 @@ function Passage({ workspace, citation }: { workspace: string; citation: Passage
         >
           {isPdf ? (page ? `Open at page ${page}` : "Open file") : isRecording ? "Open file" : "Download file"}
         </a>
+        )}
       </div>
-      {isRecording && (
+      {!isDeleted && isRecording && (
         <Player
           key={`${citation.file_id}-${start}`}
           workspace={workspace}
           citation={citation}
         />
       )}
-      {citation.images.map((name) => (
+      {!isDeleted && citation.images.map((name) => (
         // The API serves this from another address, so Next.js can't optimise it.
         // eslint-disable-next-line @next/next/no-img-element
         <img

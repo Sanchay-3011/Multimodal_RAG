@@ -78,6 +78,10 @@ The chat reply is a stream of events: `text`, `citation`, then `done` with a sta
 The status is `answered`, `no_evidence` (your files don't say) or `unsupported` (an answer came
 back without a valid citation, so don't trust it).
 
+Add `"file_ids": ["FILE_ID"]` to answer from some files only, and `"chat_id"` with a new UUID to save the
+exchange. Saved chats are at `/workspaces/demo/chats`. Deleting a file does not delete what saved chats
+quoted from it; delete the chat for that.
+
 `source` is `auto` (the default), `documents` or `tables`. A table citation holds the files, the SQL that
 ran and the rows it returned, so you can check the numbers yourself. The files list shows how each
 table was read: its columns, types, and any title or total rows that were left out.

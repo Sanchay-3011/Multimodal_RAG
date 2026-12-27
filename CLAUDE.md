@@ -62,7 +62,7 @@ docker-compose.yml  # qdrant
 4. Job states: `queued`, `processing`, `ready`, `failed`. A failure stores a readable reason and is shown in the UI. Never fail silently.
 5. Re-running a job must be idempotent: clear that file's old index entries first.
 6. The worker claims a job with a lease and renews it with a heartbeat. If the worker dies, the job is claimed again when the lease expires, up to 3 attempts. Every worker write must match its claim token.
-7. Deleting a file removes its raw file, vectors, DuckDB file and metadata.
+7. Deleting a file removes its raw file, vectors, DuckDB file and metadata. Saved chats keep the passages they quoted from it, and the UI says so before deleting.
 
 **Unstructured**
 - Chunk along document structure (headings, sections), up to 512 tokens. No overlap: Docling's chunker has no option for it. Add it only if evals show answers lost at chunk boundaries.
@@ -108,12 +108,14 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 - Vector path: top 30 from hybrid search, rerank to the top 6.
 - Video hits: pass the segment transcript plus at most 3 keyframes to the LLM, and include the neighbouring segments when the answer may cross a boundary.
 - SQL path: table cards (top 4) → generate SQL → validate → execute → on error, feed the error back and retry, max 2 times. Then the model writes the answer from the result rows.
-- The client can skip the router with `source`: `documents` or `tables`. The default is `auto`.
+- `file_ids` limits a question to some files, for documents and tables alike. Leave it out for all files. The filter comes on top of `workspace_id`, never instead of it.
+- The client can skip the router with `source`: `documents` or `tables`. The default is `auto`. The web interface doesn't offer it; evals use it.
 - The LLM never does arithmetic over raw rows. Numbers come from SQL.
 - If the evidence doesn't support an answer, say so. Don't fall back to the model's own knowledge. The model replies `NO_ANSWER`, which becomes status `no_evidence`. An answer without a valid citation gets status `unsupported`.
 - Search ignores chunks of files that aren't `ready` in SQLite.
 - Citations: file + page for PDF and PPTX, file + heading for other documents (they have no fixed pages), file + table + the SQL and its result rows for structured data, thumbnail for images, file + timestamp for video and audio. Passages are numbered and the model cites `[n]`; code removes any number that wasn't supplied. That proves a passage was retrieved, not that it supports the claim, so evals must check support.
 - Stream answers over SSE: `text`, `citation`, then `done` or `error`. The client sends the chat history with each question.
+- With a `chat_id`, the API saves the question and the answer in SQLite (`storage/chats.py`), also when the answer fails or is stopped halfway. Files belong to the workspace, so all its chats share them.
 
 ## Security (non-negotiable)
 

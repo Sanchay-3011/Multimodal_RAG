@@ -22,22 +22,26 @@ export function Files({
   onPick: (kinds: Kind[]) => void;
 }) {
   const { files, problem, uploads, remove } = store;
+  const isEmpty = !files?.length && uploads.length === 0;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+    <section aria-label="Files" className="flex flex-col gap-3">
+      <h2 className="px-1 text-sm font-semibold text-muted">Files</h2>
       <button
         type="button"
-        className="well glass-button flex shrink-0 flex-col items-center gap-3 rounded-3xl px-3 py-5"
+        className={`well glass-button flex shrink-0 items-center gap-3 rounded-3xl px-4 py-3 ${isEmpty ? "flex-col py-5" : "justify-between"}`}
         onClick={() => onPick(KINDS)}
       >
+        <span className="flex items-center gap-1.5 font-semibold">
+          <PlusIcon /> Add files
+        </span>
         <span className="flex -space-x-1.5">
           {KINDS.map((kind) => (
             <KindIcon key={kind.id} kind={kind.id} small />
           ))}
         </span>
-        <span className="flex items-center gap-1.5 font-semibold">
-          <PlusIcon /> Add files
-        </span>
-        <span className="text-sm text-muted">or drop them anywhere on the page</span>
+        {isEmpty && (
+          <span className="text-sm text-muted">or drop them anywhere on the page</span>
+        )}
       </button>
       {problem && (
         <p role="alert" className="text-sm text-danger">
@@ -67,10 +71,7 @@ export function Files({
           <FileRow key={file.id} workspace={workspace} file={file} onDelete={() => remove(file)} />
         ))}
       </ul>
-      {files?.length === 0 && uploads.length === 0 && (
-        <p className="px-1 text-sm text-muted">Your files will be listed here.</p>
-      )}
-    </div>
+    </section>
   );
 }
 

@@ -92,8 +92,33 @@ _VERSION_5 = (
     _retry_unsupported("mp4", "mov", "mkv", "webm", "mp3", "wav", "m4a", "flac", "ogg"),
 )
 
+_VERSION_6 = (
+    """
+    CREATE TABLE chats (
+      id           TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      title        TEXT NOT NULL,
+      updated_at   INTEGER NOT NULL
+    )
+    """,
+    "CREATE INDEX chats_recent ON chats(workspace_id, updated_at)",
+    """
+    CREATE TABLE turns (
+      id        TEXT PRIMARY KEY,
+      chat_id   TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      question  TEXT NOT NULL,
+      status    TEXT NOT NULL,
+      text      TEXT NOT NULL DEFAULT '',
+      error     TEXT,
+      citations TEXT NOT NULL DEFAULT '[]',
+      file_ids  TEXT
+    )
+    """,
+    "CREATE INDEX turns_of_chat ON turns(chat_id)",
+)
+
 # Entry N upgrades the database from version N to N + 1.
-_MIGRATIONS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5)
+_MIGRATIONS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5, _VERSION_6)
 SCHEMA_VERSION = len(_MIGRATIONS)
 
 

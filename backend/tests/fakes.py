@@ -147,9 +147,15 @@ class FakeVectors(VectorStore):
         limit: int,
         mode: SearchMode = "hybrid",
         modalities: tuple[Modality, ...] = DOCUMENT_MODALITIES,
+        files: Sequence[str] | None = None,
     ) -> list[Passage]:
         self._check()
-        found = [p for (ws, _), stored in self.files.items() if ws == workspace_id for p in stored]
+        found = [
+            passage
+            for (workspace, file_id), stored in self.files.items()
+            if workspace == workspace_id and (files is None or file_id in files)
+            for passage in stored
+        ]
         return [p for p in found if self.modalities.get(p.chunk_id, "text") in modalities][:limit]
 
 

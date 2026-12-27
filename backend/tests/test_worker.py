@@ -308,6 +308,8 @@ def test_version_1_database_is_upgraded_and_reindexed(
     worker.run_once()
     with connect(settings.db_path) as conn:  # back to how Phase 1 left it
         conn.execute("ALTER TABLE jobs DROP COLUMN stage")
+        conn.execute("DROP TABLE turns")
+        conn.execute("DROP TABLE chats")
         conn.execute("DROP TABLE captions")
         conn.execute("ALTER TABLE files DROP COLUMN images_prefix")
         conn.execute("ALTER TABLE files DROP COLUMN notes")

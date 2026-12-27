@@ -1,9 +1,11 @@
-from typing import Literal
+from typing import Annotated, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.generation.answer import SourceKind
 from app.ingestion.document import TableInfo
+from app.storage.chats import TurnStatus
 from app.storage.metadata import FileRecord, JobRecord, JobState
 
 
@@ -102,3 +104,35 @@ class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     source: SourceKind = "auto"  # which files to use
     history: list[ChatTurn] = Field(default=[], max_length=50)
+    chat_id: UUID | None = None  # save the question and answer in this chat
+    # Answer from these files only. Leave it out for all files.
+    file_ids: Annotated[list[UUID], Field(min_length=1, max_length=1000)] | None = None
+
+
+class ChatSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    title: str
+    updated_at: int
+
+
+class ChatList(BaseModel):
+    chats: list[ChatSummary]
+
+
+class SavedTurn(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    question: str
+    status: TurnStatus
+    text: str
+    error: str | None
+    citations: list[dict[str, object]]  # as they were sent while answering
+    file_ids: list[str] | None
+
+
+class ChatOut(BaseModel):
+    id: str
+    turns: list[SavedTurn]

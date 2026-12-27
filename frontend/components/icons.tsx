@@ -85,3 +85,16 @@ export const TrashIcon = () => (
     <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.3 11v5M13.7 11v5" />
   </Glyph>
 );
+
+export const ChevronIcon = () => (
+  <Glyph className="size-4 shrink-0">
+    <path d="m7 14.5 5-5 5 5" />
+  </Glyph>
+);
+
+export const NewChatIcon = () => (
+  <Glyph className="size-5">
+    <path d="M12.5 5H7a2.5 2.5 0 0 0-2.5 2.5V17A2.5 2.5 0 0 0 7 19.5h9.5A2.5 2.5 0 0 0 19 17v-5.5" />
+    <path d="M10 14.2l.5-2.700 7.300-7.300 2.2 2.2-7.300 7.300-2.700.5Z" />
+  </Glyph>
+);

@@ -1,4 +1,5 @@
-import { KINDS, type Kind } from "@/lib/kinds";
+import type { StoredFile } from "@/lib/api";
+import { KINDS, kindOf, type Kind } from "@/lib/kinds";
 import { KindIcon } from "./icons";
 
 /** The first screen: everything that can be added, and what to ask about it. */
@@ -32,6 +33,33 @@ export function Welcome({ onPick }: { onPick: (kinds: Kind[]) => void }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** The start of a chat when there are files already. */
+export function Ready({ files }: { files: StoredFile[] }) {
+  const waiting = files.filter((file) => ["queued", "processing"].includes(file.job.state)).length;
+  const ready = files.filter((file) => file.job.state === "ready");
+  const kinds = KINDS.filter((kind) => ready.some((file) => kindOf(file.file_name) === kind.id));
+  const count = (number: number) => (number === 1 ? "1 file" : `${number} files`);
+  return (
+    <div className="my-auto flex flex-col items-center gap-4 text-center">
+      {kinds.length > 0 && (
+        <span className="flex gap-2">
+          {kinds.map((kind) => (
+            <KindIcon key={kind.id} kind={kind.id} />
+          ))}
+        </span>
+      )}
+      <h1 className="text-4xl leading-[1.05] font-semibold tracking-tight text-balance">
+        {ready.length ? "What do you want to know?" : waiting ? "Reading your files" : "Add a file to start"}
+      </h1>
+      <p role="status" className="max-w-prose text-[17px] text-pretty text-muted">
+        {ready.length > 0 && `${count(ready.length)} ready to ask about. `}
+        {waiting > 0 && `${count(waiting)} still being read.`}
+        {!ready.length && !waiting && "The files in this workspace could not be read."}
+      </p>
     </div>
   );
 }

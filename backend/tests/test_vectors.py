@@ -113,3 +113,17 @@ def test_chunks_are_read_by_position_in_their_own_workspace(store: VectorStore) 
     file_id = add(store, "ws1", ["one", "two", "three"])
     assert [p.text for p in store.get_chunks("ws1", file_id, [2, 0, 9])] == ["one", "three"]
     assert store.get_chunks("ws2", file_id, [0]) == []
+
+
+def test_search_can_be_limited_to_some_files(store: VectorStore) -> None:
+    first = add(store, "ws1", ["valve one"])
+    second = add(store, "ws1", ["valve two"])
+    other = add(store, "ws2", ["valve three"])
+    query = FakeEmbedder().embed_query("valve")
+
+    def found(*files: str) -> set[str]:
+        return {p.text for p in store.search("ws1", "valve", query, 10, files=files)}
+
+    assert found(first) == {"valve one"}
+    assert found(first, second) == {"valve one", "valve two"}
+    assert found(other) == set()  # a file of another workspace stays out of reach

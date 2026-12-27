@@ -1,73 +1,137 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ask, type AnswerStatus, type Citation, type SourceKind } from "@/lib/api";
+import {
+  ask,
+  getTurns,
+  type Citation,
+  type SavedTurn,
+  type StoredFile,
+  type TurnStatus,
+} from "@/lib/api";
 import { toHistory } from "@/lib/history";
 import type { Kind } from "@/lib/kinds";
 import { Answer } from "./answer";
 import { SendIcon, StopIcon } from "./icons";
-import { Welcome } from "./welcome";
+import { FilePicker } from "./picker";
+import { Ready, Welcome } from "./welcome";
+
+const POLL_MS = 1500;
 
 type Item = {
   id: string;
   question: string;
   text: string;
-  status: AnswerStatus | "working" | "failed" | "stopped";
+  status: TurnStatus;
   citations: Record<number, Citation>;
   error?: string;
 };
 
-const SOURCES: [SourceKind, string][] = [
-  ["auto", "Everything"],
-  ["documents", "Docs and media"],
-  ["tables", "Tables"],
-];
+// Answers go on while another chat is open, so what stops them can't live in the component.
+const running = new Map<string, AbortController>();
+
+export const stopAnswer = (chatId: string) => running.get(chatId)?.abort();
+
+function toItem(turn: SavedTurn): Item {
+  const citations = Object.fromEntries(turn.citations.map((item) => [item.number, item]));
+  return { ...turn, citations, error: turn.error ?? undefined };
+}
 
 export function Chat({
   workspace,
+  id: chatId,
+  saved,
+  files,
+  isEmpty,
   shown,
   onShow,
   onPick,
+  onSaved,
+  onMissing,
 }: {
   workspace: string;
+  id: string;
+  saved: boolean; // whether there are turns to load
+  files: StoredFile[] | null;
+  isEmpty: boolean; // nothing was added yet
   shown: Citation | null;
   onShow: (citation: Citation) => void;
   onPick: (kinds: Kind[]) => void;
+  onSaved: () => void;
+  onMissing: () => void;
 }) {
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<Item[] | null>(saved ? null : []);
+  const [problem, setProblem] = useState("");
   const [draft, setDraft] = useState("");
-  const [source, setSource] = useState<SourceKind>("auto");
-  const running = useRef<AbortController | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [isLocal, setIsLocal] = useState(false); // this view receives the answer itself
   const end = useRef<HTMLDivElement>(null);
-  const working = items.at(-1)?.status === "working";
+  const working = items?.at(-1)?.status === "working";
+  const isStarted = items === null || items.length > 0;
+  // A chosen file may have been deleted since.
+  const chosen = files
+    ? picked.filter((id) => files.some((file) => file.id === id && file.job.state === "ready"))
+    : picked;
 
-  useEffect(() => () => running.current?.abort(), []);
+  // Load a saved chat, and look again while its answer is still being written.
+  const mustLoad = items === null || (working && !isLocal);
+  useEffect(() => {
+    if (!mustLoad) return;
+    let isGone = false;
+    const load = () =>
+      getTurns(workspace, chatId).then(
+        (turns) => {
+          if (isGone) return;
+          setItems(turns.map(toItem));
+          setPicked(turns.at(-1)?.file_ids ?? []);
+          setProblem("");
+        },
+        (error: Error & { status?: number }) => {
+          if (isGone) return;
+          if (error.status === 404) onMissing();
+          else setProblem(error.message);
+        },
+      );
+    void load();
+    const timer = setInterval(() => void load(), POLL_MS);
+    return () => {
+      isGone = true;
+      clearInterval(timer);
+    };
+  }, [mustLoad, workspace, chatId, onMissing]);
+
+  const count = items?.length ?? 0;
   useEffect(() => {
     // Braces matter: Chrome returns a promise here, which React would call as a cleanup.
-    void end.current?.scrollIntoView({ block: "end" });
-  }, [items.length]);
+    if (count) void end.current?.scrollIntoView({ block: "end" });
+  }, [count]);
 
   async function send() {
     const question = draft.trim();
-    if (!question || working) return;
+    if (!question || working || !items) return;
     const id = crypto.randomUUID();
     const change = (update: (item: Item) => Partial<Item>) =>
       setItems((all) =>
-        all.map((item) => (item.id === id ? { ...item, ...update(item) } : item)),
+        (all ?? []).map((item) => (item.id === id ? { ...item, ...update(item) } : item)),
       );
     const history = toHistory(items);
     setItems([...items, { id, question, text: "", status: "working", citations: {} }]);
+    setIsLocal(true);
     setDraft("");
     const controller = new AbortController();
-    running.current = controller;
+    running.set(chatId, controller);
     try {
+      let isSaved = false;
       for await (const { event, data } of ask(
         workspace,
         question,
-        source,
+        chatId,
+        chosen,
         history,
         controller.signal,
       )) {
+        if (!isSaved) onSaved();
+        isSaved = true;
         if (event === "text") change((item) => ({ text: item.text + data.text }));
         if (event === "citation")
           change((item) => ({ citations: { ...item.citations, [data.number]: data } }));
@@ -83,6 +147,10 @@ export function Chat({
     } catch (error) {
       if (controller.signal.aborted) change(() => ({ status: "stopped" }));
       else change(() => ({ status: "failed", error: (error as Error).message }));
+    } finally {
+      running.delete(chatId);
+      setIsLocal(false);
+      onSaved();
     }
   }
 
@@ -90,10 +158,16 @@ export function Chat({
     <main className="relative min-h-0 min-w-0 flex-1">
       <div className="h-full overflow-y-auto px-1 md:px-4">
         <div
-          className={`mx-auto flex min-h-full flex-col gap-6 pt-6 pb-44 ${items.length ? "max-w-3xl" : "max-w-4xl"}`}
+          className={`mx-auto flex min-h-full flex-col gap-6 pt-6 pb-44 ${isStarted ? "max-w-3xl" : "max-w-4xl"}`}
         >
-          {items.length === 0 && <Welcome onPick={onPick} />}
-          {items.map((item) => (
+          {!isStarted && files && isEmpty && <Welcome onPick={onPick} />}
+          {!isStarted && files && !isEmpty && <Ready files={files} />}
+          {problem && (
+            <p role="alert" className="text-danger">
+              {problem}
+            </p>
+          )}
+          {items?.map((item) => (
             <article key={item.id} className="flex flex-col gap-3">
               <h2 className="tinted max-w-[85%] self-end rounded-3xl rounded-br-lg px-4 py-2.5 font-medium break-words whitespace-pre-wrap">
                 {item.question}
@@ -137,27 +211,13 @@ export function Chat({
           }}
         />
         <div className="flex items-center justify-between gap-3">
-          <fieldset className="well flex rounded-full p-1 text-[13px] md:text-sm">
-            <legend className="sr-only">Where to look</legend>
-            {SOURCES.map(([value, label]) => (
-              <label key={value} className="segment">
-                <input
-                  type="radio"
-                  name="source"
-                  className="sr-only"
-                  checked={source === value}
-                  onChange={() => setSource(value)}
-                />
-                {label}
-              </label>
-            ))}
-          </fieldset>
+          <FilePicker files={files ?? []} chosen={chosen} onChange={setPicked} />
           {working ? (
             <button
               type="button"
               aria-label="Stop"
               className="well glass-button grid size-11 shrink-0 place-items-center rounded-full"
-              onClick={() => running.current?.abort()}
+              onClick={() => stopAnswer(chatId)}
             >
               <StopIcon />
             </button>
@@ -165,7 +225,7 @@ export function Chat({
             <button
               type="submit"
               aria-label="Ask"
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || !items}
               className="tinted glass-button grid size-11 shrink-0 place-items-center rounded-full"
             >
               <SendIcon />

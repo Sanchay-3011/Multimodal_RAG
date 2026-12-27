@@ -57,7 +57,7 @@ export function useFiles(workspace: string) {
   }
 
   async function remove(file: StoredFile) {
-    if (!window.confirm(`Delete ${file.file_name}? This can't be undone.`)) return;
+    if (!window.confirm(`Delete ${file.file_name}? This can't be undone. Saved chats keep the passages they quoted from it.`)) return;
     try {
       await deleteFile(workspace, file.id);
       await refresh();

@@ -1,18 +1,34 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore, type DragEvent } from "react";
-import type { Citation } from "@/lib/api";
+import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
+import type { ChatSummary, Citation } from "@/lib/api";
 import { accept, KINDS, type Kind } from "@/lib/kinds";
+import { useChats } from "@/lib/use-chats";
 import { useFiles } from "@/lib/use-files";
-import { Chat } from "./chat";
+import { Chat, stopAnswer } from "./chat";
+import { Chats } from "./chats";
 import { Evidence } from "./evidence";
 import { Files } from "./files";
-import { KindIcon } from "./icons";
+import { KindIcon, NewChatIcon } from "./icons";
 import { Wallpaper } from "./wallpaper";
 
 const KEY = "workspace";
 const VALID = /^[A-Za-z0-9_-]{1,64}$/;
 const DEFAULT = "default";
+
+type OpenChat = { id: string; saved: boolean };
+
+const newChat = (): OpenChat => ({ id: crypto.randomUUID(), saved: false });
+
+/** The address names the open chat, so that reloading the page keeps it open. */
+function chatFromAddress(): OpenChat {
+  const id = new URLSearchParams(window.location.search).get("chat");
+  return id ? { id, saved: true } : newChat();
+}
+
+function showInAddress(id: string | null) {
+  window.history.replaceState(null, "", id ? `?chat=${encodeURIComponent(id)}` : "/");
+}
 
 function subscribe(onChange: () => void) {
   window.addEventListener("storage", onChange);
@@ -37,6 +53,30 @@ function Open({ workspace }: { workspace: string }) {
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const store = useFiles(workspace);
+  const [chat, setChat] = useState(chatFromAddress);
+  const current = useRef(chat.id);
+  const { chats, problem, refresh, remove } = useChats(workspace);
+
+  const open = useCallback((next: OpenChat) => {
+    showInAddress(next.saved ? next.id : null);
+    current.current = next.id;
+    setChat(next);
+    setShown(null);
+    setFilesOpen(false);
+  }, []);
+  const startNew = useCallback(() => open(newChat()), [open]);
+
+  function onSaved() {
+    void refresh();
+    // An answer may arrive after another chat was opened.
+    if (current.current === chat.id) showInAddress(chat.id);
+  }
+
+  async function removeChat(old: ChatSummary) {
+    if (!(await remove(old))) return;
+    stopAnswer(old.id);
+    if (old.id === chat.id) startNew();
+  }
 
   function pick(kinds: Kind[]) {
     if (!picker.current) return;
@@ -90,13 +130,41 @@ function Open({ workspace }: { workspace: string }) {
             aria-expanded={filesOpen}
             onClick={() => setFilesOpen(!filesOpen)}
           >
-            {filesOpen ? "Hide files" : "Show files"}
+            {filesOpen ? "Close" : "Chats and files"}
           </button>
         </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+          <button
+            type="button"
+            className="tinted glass-button flex h-11 shrink-0 items-center justify-center gap-2 rounded-full font-semibold"
+            onClick={startNew}
+          >
+            <NewChatIcon /> New chat
+          </button>
+          <Chats
+            chats={chats}
+            problem={problem}
+            current={chat.id}
+            onOpen={(id) => id !== chat.id && open({ id, saved: true })}
+            onDelete={(old) => void removeChat(old)}
+          />
         <Files workspace={workspace} store={store} onPick={pick} />
+        </div>
       </aside>
-      <Chat workspace={workspace} shown={shown} onShow={setShown} onPick={pick} />
-      {shown && <Evidence workspace={workspace} citation={shown} onClose={() => setShown(null)} />}
+      <Chat
+        key={chat.id}
+        workspace={workspace}
+        id={chat.id}
+        saved={chat.saved}
+        files={store.files}
+        isEmpty={store.files?.length === 0 && store.uploads.every((item) => item.error)}
+        shown={shown}
+        onShow={setShown}
+        onPick={pick}
+        onSaved={onSaved}
+        onMissing={startNew}
+      />
+      {shown && <Evidence workspace={workspace} citation={shown} files={store.files} onClose={() => setShown(null)} />}
       {dragging && <DropHint />}
     </div>
   );

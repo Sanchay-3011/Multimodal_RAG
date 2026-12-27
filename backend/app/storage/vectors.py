@@ -204,18 +204,25 @@ class VectorStore:
         limit: int,
         mode: SearchMode = "hybrid",
         modalities: tuple[Modality, ...] = DOCUMENT_MODALITIES,
+        files: Sequence[str] | None = None,
     ) -> list[Passage]:
+        """Search a workspace, or only some of its files."""
         self.prepare()
-        scope = models.Filter(
-            must=[_equals("workspace_id", workspace_id), _one_of("modality", modalities)]
-        )
+        everything: list[models.Condition] = [
+            _equals("workspace_id", workspace_id),
+            _one_of("modality", modalities),
+        ]
+        chosen = [_one_of("file_id", files)] if files is not None else []
+        scope = models.Filter(must=[*everything, *chosen])
         dense = models.Prefetch(query=embedding, using=_DENSE, filter=scope, limit=limit)
         keywords = models.Prefetch(
             query=models.TextQuery(text=question),
             using=_TEXT,
             filter=scope,
-            # Judge how rare a word is within this scope, not across all of them.
-            params=models.SearchParams(idf=models.IdfCorpusParams(corpus=scope)),
+            # Judge how rare a word is within this workspace, not across all of them.
+            params=models.SearchParams(
+                idf=models.IdfCorpusParams(corpus=models.Filter(must=everything))
+            ),
             limit=limit,
         )
         with _translate_errors():

@@ -1,5 +1,6 @@
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -40,12 +41,13 @@ class Searcher:
         mode: SearchMode = "hybrid",
         rerank: bool = True,
         modalities: tuple[Modality, ...] = DOCUMENT_MODALITIES,
+        files: Sequence[str] | None = None,
     ) -> list[Passage]:
         """Find the best passages. Blocking, so call it from a worker thread."""
         started = time.perf_counter()
         embedding = self._embedder.embed_query(question)
         found = self._vectors.search(
-            workspace_id, question, embedding, self._candidates, mode, modalities
+            workspace_id, question, embedding, self._candidates, mode, modalities, files
         )
         passages = self._only_ready(workspace_id, found)
         if rerank and passages:

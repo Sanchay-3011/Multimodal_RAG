@@ -207,6 +207,8 @@ def test_version_2_database_retries_unsupported_tables(
     image = upload(client, "a.txt", b"hello")
     with connect(settings.db_path) as conn:  # back to how Phase 2 left it
         conn.execute("UPDATE jobs SET state = 'failed', error_code = 'not_supported_yet'")
+        conn.execute("DROP TABLE turns")
+        conn.execute("DROP TABLE chats")
         conn.execute("ALTER TABLE jobs DROP COLUMN stage")
         conn.execute("DROP TABLE captions")
         conn.execute("ALTER TABLE files DROP COLUMN images_prefix")

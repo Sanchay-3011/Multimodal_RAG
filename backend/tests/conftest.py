@@ -6,10 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.generation.answer import Answerer
 from app.main import create_app
 from app.retrieval.search import Searcher
-from app.services import Services
+from app.services import Services, create_answerer
 from app.worker import Worker
 from tests.fakes import FakeEmbedder, FakeLlm, FakeParser, FakeReranker, FakeVectors
 
@@ -25,6 +24,7 @@ def settings(tmp_path: Path) -> Settings:
         reranker_model="fake",
         llm_model="answer-model",
         llm_rewrite_model="rewrite-model",
+        llm_sql_model="sql-model",
         groq_api_key=None,
     )
 
@@ -46,8 +46,7 @@ Build = Callable[[Settings], Services]
 def build(vectors: FakeVectors, llm: FakeLlm) -> Build:
     def services(settings: Settings) -> Services:
         searcher = Searcher(settings.db_path, FakeEmbedder(), FakeReranker(), vectors, 30)
-        answerer = Answerer(searcher, llm, settings.llm_model, settings.llm_rewrite_model, 6)
-        return Services(vectors, searcher, answerer, llm)
+        return Services(vectors, searcher, create_answerer(settings, searcher, llm), llm)
 
     return services
 

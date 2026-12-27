@@ -4,11 +4,14 @@ import logging
 from dataclasses import dataclass
 
 from app.config import Settings
-from app.generation.answer import Answerer
+from app.generation.answer import Answerer, Models
 from app.llm.embeddings import Embedder
 from app.llm.groq import GroqClient
 from app.llm.rerank import Reranker
 from app.retrieval.search import Searcher
+from app.retrieval.sql_run import Limits
+from app.retrieval.tables import TableSearcher
+from app.storage.file_store import FileStore
 from app.storage.vectors import IndexUnavailable, VectorStore
 
 logger = logging.getLogger(__name__)
@@ -47,7 +50,16 @@ def create_services(settings: Settings) -> Services:
         settings.search_candidates,
     )
     llm = GroqClient(settings.groq_api_key)
-    answerer = Answerer(
-        searcher, llm, settings.llm_model, settings.llm_rewrite_model, settings.answer_passages
+    return Services(vectors, searcher, create_answerer(settings, searcher, llm), llm)
+
+
+def create_answerer(settings: Settings, searcher: Searcher, llm: GroqClient) -> Answerer:
+    tables = TableSearcher(
+        settings.db_path,
+        FileStore(settings.data_dir),
+        searcher,
+        settings.sql_tables,
+        Limits(settings.sql_timeout_seconds, settings.sql_memory_mb, settings.sql_max_rows),
     )
-    return Services(vectors, searcher, answerer, llm)
+    models = Models(settings.llm_model, settings.llm_rewrite_model, settings.llm_sql_model)
+    return Answerer(searcher, tables, llm, models, settings.answer_passages)

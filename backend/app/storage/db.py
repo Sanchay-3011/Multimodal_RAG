@@ -52,8 +52,22 @@ _VERSION_2 = (
     """,
 )
 
+_VERSION_3 = (
+    "ALTER TABLE files ADD COLUMN tables_file TEXT",
+    "ALTER TABLE files ADD COLUMN tables TEXT",
+    # Structured files uploaded before they were supported can be loaded now.
+    """
+    UPDATE jobs SET state = 'queued', attempts = 0, started_at = NULL, finished_at = NULL,
+                    error_code = NULL, error_message = NULL
+      WHERE state = 'failed' AND error_code = 'not_supported_yet'
+        AND rowid = (SELECT max(newer.rowid) FROM jobs newer WHERE newer.file_id = jobs.file_id)
+        AND file_id IN
+          (SELECT id FROM files WHERE extension IN ('csv', 'xlsx', 'json', 'parquet'))
+    """,
+)
+
 # Entry N upgrades the database from version N to N + 1.
-_MIGRATIONS = (_VERSION_1, _VERSION_2)
+_MIGRATIONS = (_VERSION_1, _VERSION_2, _VERSION_3)
 SCHEMA_VERSION = len(_MIGRATIONS)
 
 

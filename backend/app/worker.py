@@ -42,7 +42,10 @@ class Worker:
         self._store.create_dirs()
         init_db(self._settings.db_path)
         with connect(self._settings.db_path) as conn:
-            removed = self._store.remove_orphans(lambda name: metadata.file_exists(conn, name))
+            removed = self._store.remove_orphans(
+                lambda name: metadata.file_exists(conn, name),
+                lambda name: metadata.tables_file_in_use(conn, name),
+            )
         if removed:
             logger.info("removed %d orphaned files", removed)
         self._vectors.prepare()
@@ -87,6 +90,7 @@ class Worker:
                 job,
                 self._store.raw_path(job.file_id),
                 detected_type,
+                self._store.tables_path(_tables_file(job)),
                 self._parser,
                 self._embedder,
                 self._vectors,
@@ -112,7 +116,13 @@ class Worker:
         else:
             with transaction(self._settings.db_path) as conn:
                 owned = metadata.mark_ready(
-                    conn, job, detected_type, parsed.page_count, len(parsed.chunks)
+                    conn,
+                    job,
+                    detected_type,
+                    parsed.page_count,
+                    len(parsed.chunks),
+                    _tables_file(job) if parsed.tables else None,
+                    parsed.tables,
                 )
             if owned:
                 logger.info(
@@ -127,6 +137,7 @@ class Worker:
 
     def _fail(self, job: ClaimedJob, code: str, message: str) -> None:
         self._remove_partial_chunks(job)
+        self._store.delete_tables(_tables_prefix(job))
         with transaction(self._settings.db_path) as conn:
             owned = metadata.mark_failed(conn, job, code, message)
         if owned:
@@ -147,6 +158,7 @@ class Worker:
     def _discard(self, job: ClaimedJob) -> None:
         """The job was deleted or taken over while we worked, so drop the result."""
         logger.info("job no longer ours job_id=%s file_id=%s", *_ids(job))
+        self._store.delete_tables(_tables_prefix(job))
         with connect(self._settings.db_path) as conn:
             exists = metadata.file_exists(conn, job.file_id)
         if not exists:
@@ -174,6 +186,14 @@ class Worker:
         finally:
             done.set()
             thread.join()
+
+
+def _tables_prefix(job: ClaimedJob) -> str:
+    return f"{job.file_id}.{job.claim_token}"
+
+
+def _tables_file(job: ClaimedJob) -> str:
+    return f"{_tables_prefix(job)}.duckdb"
 
 
 def _ids(job: ClaimedJob) -> tuple[str, str]:

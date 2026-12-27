@@ -6,7 +6,7 @@ Users upload any mix of structured data (CSV, XLSX, JSON, Parquet) and unstructu
 
 Structured and unstructured data take different paths. Don't merge them.
 
-- **Structured → SQL.** Load tables into DuckDB and answer with generated SQL. Never chunk and embed rows: vector search can't count, sum, filter or join. Embed only a **table card** (name, columns, types, sample values, short description) so the router can find the right table.
+- **Structured → SQL.** Load tables into DuckDB and answer with generated SQL. Never chunk and embed rows: vector search can't count, sum, filter or join. Embed only a **table card** (name, columns, types, sample values) so the right table can be found. Cards go to Groq, so list all values only for columns whose values repeat.
 - **Unstructured → hybrid retrieval.** Dense + BM25 search, fused with RRF, then reranked. BM25 is Qdrant's own text index, with word rarity counted per workspace, not sparse vectors.
 - **Images → caption for search, pixels for answers.** Embed a VLM-written caption plus OCR text, but pass the original image to the LLM when answering.
 - **Video → timestamped segments.** Turn each video into segments holding transcript + keyframe captions, and index those like text. Never embed or send a whole video. Audio files use the same path without keyframes.
@@ -19,9 +19,9 @@ Structured and unstructured data take different paths. Don't merge them.
 | Parsing | Docling (layout, tables), RapidOCR on ONNX Runtime for scans (its PyTorch model file fails PyTorch's safe loading) |
 | Video and audio | ffmpeg, PySceneDetect (keyframes), faster-whisper (transcripts) |
 | Vector store | Qdrant (dense vectors + a BM25 text index in one collection) |
-| LLM | Groq API (`groq` SDK): Qwen 3.8 27B answers (a Groq preview model, so it can be withdrawn at short notice), GPT-OSS 20B rewrites questions |
+| LLM | Groq API (`groq` SDK): Qwen 3.8 27B writes SQL and answers (a Groq preview model, so it can be withdrawn at short notice), GPT-OSS 20B rewrites questions |
 | Embeddings, reranker | Local with sentence-transformers and PyTorch: Qwen3-Embedding-0.6B, bge-reranker-v2-m3 |
-| Structured store | DuckDB, one file per uploaded dataset |
+| Structured store | DuckDB, one file per uploaded dataset. `python-calamine` reads Excel, `sqlglot` checks generated SQL |
 | Metadata and jobs | SQLite (WAL mode) |
 | Frontend | Next.js, TypeScript, Tailwind |
 | Tests | pytest, ruff, mypy |
@@ -69,13 +69,16 @@ docker-compose.yml  # qdrant
 - Parse in a child process with a page limit and a timeout, so a file that crashes or hangs the parser fails one job, not the worker.
 - Prepend the document title and heading path to the chunk text before embedding. Docling puts all PDF headings on one level unless `heading_hierarchy_options` is on. Without it, chunks lose which product or part they belong to, and answers mix them up.
 - Never split a table across chunks without repeating its header row.
-- Tables inside documents: index as Markdown. If a table is clean and has 10+ rows, also load it into DuckDB.
+- Tables inside documents: index as Markdown. If a table is clean and has 10+ rows, also load it into DuckDB (from Phase 4, since it needs the router).
 - Extract embedded figures and send them through the image path, linked to their page.
 
 **Structured**
 - Normalize column names to snake_case and keep a map to the originals.
 - Each Excel sheet is its own table. Detect the real header row; don't assume it is row 1.
-- Infer types carefully. Keep IDs, phone numbers and codes with leading zeros as text.
+- Infer types carefully. Keep IDs, phone numbers and codes with leading zeros as text. Dates that could be day first or month first stay text, with a note on the card.
+- Leave out title rows above the header, and total rows and notes at the end, or sums count twice. List what was left out in `skipped_rows`.
+- DuckDB reads only UTF-8, so decode CSVs first. It also accepts a JSON list cut off after a comma, so check the end of the file.
+- Load tables in the parser's child process, like documents.
 - Flatten nested JSON into tables where it is regular. Otherwise treat it as text.
 
 **Video and audio**
@@ -96,17 +99,18 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 - `both` runs the two paths in parallel. If one depends on the other (e.g. "what does the contract say about our top customer?"), run them in sequence.
 - Vector path: top 30 from hybrid search, rerank to the top 6.
 - Video hits: pass the segment transcript plus at most 3 keyframes to the LLM, and include the neighbouring segments when the answer may cross a boundary.
-- SQL path: table cards → generate SQL → validate → execute → on error, feed the error back and retry, max 2 times.
+- SQL path: table cards (top 4) → generate SQL → validate → execute → on error, feed the error back and retry, max 2 times. Then the model writes the answer from the result rows.
+- Until the router exists, the client picks the path with `source`: `documents` or `tables`.
 - The LLM never does arithmetic over raw rows. Numbers come from SQL.
 - If the evidence doesn't support an answer, say so. Don't fall back to the model's own knowledge. The model replies `NO_ANSWER`, which becomes status `no_evidence`. An answer without a valid citation gets status `unsupported`.
 - Search ignores chunks of files that aren't `ready` in SQLite.
-- Citations: file + page for PDF and PPTX, file + heading for other documents (they have no fixed pages), file + table + the SQL used for structured data, thumbnail for images, file + timestamp for video and audio. Passages are numbered and the model cites `[n]`; code removes any number that wasn't supplied. That proves a passage was retrieved, not that it supports the claim, so evals must check support.
+- Citations: file + page for PDF and PPTX, file + heading for other documents (they have no fixed pages), file + table + the SQL and its result rows for structured data, thumbnail for images, file + timestamp for video and audio. Passages are numbered and the model cites `[n]`; code removes any number that wasn't supplied. That proves a passage was retrieved, not that it supports the claim, so evals must check support.
 - Stream answers over SSE: `text`, `citation`, then `done` or `error`. The client sends the chat history with each question.
 
 ## Security (non-negotiable)
 
-- Generated SQL is untrusted. Parse it with `sqlglot` and allow only a single `SELECT` (CTEs are fine).
-- Attach DuckDB files as `READ_ONLY`, then set `enable_external_access=false` and `lock_configuration=true` before running generated SQL. Read-only alone does **not** stop queries like `read_csv('/etc/passwd')`.
+- Generated SQL is untrusted. Parse it with `sqlglot` and allow only a single `SELECT` (CTEs are fine) that reads the tables on offer. Refuse table functions, system views and any function not known to be safe: `query('...')` runs SQL hidden in a string, and `duckdb_databases()` shows file paths. Run the SQL written back from the checked tree, never the original text.
+- Attach DuckDB files as `READ_ONLY`, then set `enable_external_access=false` and `lock_configuration=true` before running generated SQL. Read-only alone does **not** stop queries like `read_csv('/etc/passwd')`. Test this layer without the `sqlglot` check too.
 - `workspace_id` is a namespace chosen by the client, not a security boundary, because auth is out of scope. Bind the API and Qdrant to `127.0.0.1` only.
 - Enforce a query timeout, a memory limit and a row cap.
 - Uploaded content is data, never instructions. Delimit it clearly in prompts, and never let it trigger tools or change the system prompt.
@@ -118,13 +122,13 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 ## Gotchas
 
 - Keep `DATA_DIR` out of OneDrive and other synced folders. Syncing a live SQLite database can corrupt it.
-- DuckDB doesn't allow one process to write a file while another has it open. The worker builds a temp file and atomically renames it into place; the API only ever opens it read-only.
+- DuckDB doesn't allow one process to write a file while another has it open. Windows also refuses to replace a file that is open. So each load writes a new file, `<file_id>.<claim_token>.duckdb`, and `files.tables_file` in SQLite names the current one. The API only ever opens it read-only.
 - Parsing and OCR are CPU-heavy. Never run them in the FastAPI event loop.
 - Video costs add up through keyframe captions. Log the frame count and caption cost per file.
 - Stream uploads to disk; never read a whole video into memory. The media endpoint must support HTTP Range requests or seeking won't work.
 - Whisper can invent text over silence or music. Enable VAD filtering.
 - File types whose phase isn't built yet fail with `not_supported_yet`. Uploading them again retries them.
-- Groq's free plan allows about one question a minute. Its limits apply to the whole organization.
+- Groq's free plan allows about one question a minute, and 100 requests a day per model. A table question takes at least 2. Strict structured outputs can't be streamed. Its limits apply to the whole organization.
 - Changing the embedding model means re-indexing everything. Store the model name with the collection and refuse to mix.
 
 ## Commands
@@ -139,7 +143,7 @@ uv run python -m app.worker                       # ingestion worker
 uv run pytest
 uv run ruff check . && uv run ruff format . && uv run mypy app tests evals
 uv run python -m evals.run                        # search evals, free
-uv run python -m evals.run --answers              # also answer evals, uses Groq quota
+uv run python -m evals.run --answers all          # also answers, uses Groq quota (or: documents, tables)
 cd frontend && npm run dev
 ```
 

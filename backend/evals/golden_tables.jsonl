@@ -1,0 +1,24 @@
+{"id": "orders-count", "question": "How many orders were placed in 2025?", "files": ["orders-2025.csv"], "answer": ["\\b360\\b"], "wrong": ["\\b361\\b"]}
+{"id": "units-total", "question": "How many pumps were ordered in 2025 in total, counting every order whatever its status?", "files": ["orders-2025.csv"], "answer": ["\\b1818\\b"], "wrong": ["\\b3636\\b"]}
+{"id": "revenue-shipped", "question": "What is the total value of all shipped orders?", "files": ["orders-2025.csv"], "answer": ["\\b1355929\\.50?\\b"], "wrong": []}
+{"id": "orders-march", "question": "How many orders came in during March 2025?", "files": ["orders-2025.csv"], "answer": ["\\b34\\b"], "wrong": []}
+{"id": "month-most-units", "question": "In which month of 2025 were the most pumps ordered, and how many?", "files": ["orders-2025.csv"], "answer": ["August|\\b0?8\\b", "\\b182\\b"], "wrong": []}
+{"id": "order-average", "question": "What was the average value of an order, whatever its status?", "files": ["orders-2025.csv"], "answer": ["\\b4741\\.8[56]?"], "wrong": []}
+{"id": "order-largest", "question": "Which orders had the highest value?", "files": ["orders-2025.csv"], "answer": ["00085", "00258"], "wrong": ["00298"]}
+{"id": "top-customer", "question": "Which customer brought in the most money from shipped orders?", "files": ["orders-2025.csv", "customers.xlsx"], "answer": ["Tamil Agro"], "wrong": ["Aqua Lisboa"]}
+{"id": "orders-japan", "question": "How many orders did we get from customers in Japan?", "files": ["orders-2025.csv", "customers.xlsx"], "answer": ["\\b67\\b"], "wrong": []}
+{"id": "revenue-industrial", "question": "How much were the shipped orders of industrial customers worth?", "files": ["orders-2025.csv", "customers.xlsx"], "answer": ["\\b450714\\b"], "wrong": []}
+{"id": "never-ordered", "question": "Which customers never placed an order?", "files": ["orders-2025.csv", "customers.xlsx"], "answer": ["Baltic Dairy"], "wrong": ["Nordvik"]}
+{"id": "missed-target", "question": "Counting all orders, which pump models sold fewer units than their 2025 sales target?", "files": ["orders-2025.csv", "customers.xlsx"], "answer": ["HX-350", "HX-500"], "wrong": []}
+{"id": "phone-kobe", "question": "What is the phone number of Kobe Fluid?", "files": ["customers.xlsx"], "answer": ["0798935572"], "wrong": []}
+{"id": "reorder-parts", "question": "Which spare parts have fallen below their reorder level?", "files": ["spare-parts.parquet"], "answer": ["S-1207", "S-1311", "I-2311", "F-3002"], "wrong": ["S-1104", "S-1498", "I-2204"]}
+{"id": "stock-value", "question": "What are all the spare parts in stock worth together?", "files": ["spare-parts.parquet"], "answer": ["\\b5051\\.80?\\b"], "wrong": []}
+{"id": "visits-technician", "question": "Which technician made the most service visits, and how many?", "files": ["service-visits.json"], "answer": ["Tanaka", "\\b29\\b"], "wrong": []}
+{"id": "visits-average", "question": "How long does a service visit by Jonas Weber take on average, in minutes?", "files": ["service-visits.json"], "answer": ["\\b130\\.6|\\b131\\b"], "wrong": []}
+{"id": "fault-common", "question": "Which fault code was recorded most often on service visits?", "files": ["service-visits.json"], "answer": ["E17"], "wrong": ["E42"]}
+{"id": "expenses-total", "question": "What did we spend in total according to the Ausgaben file?", "files": ["ausgaben-2025.csv"], "answer": ["\\b87[.]?384[.,]56\\b"], "wrong": ["174769"]}
+{"id": "expenses-german", "question": "Wie hoch waren die Stromkosten insgesamt?", "files": ["ausgaben-2025.csv"], "answer": ["\\b22\\.?790[.,]50?\\b"], "wrong": []}
+{"id": "none-orders-2024", "question": "How many orders were placed in 2024?", "files": [], "answer": [], "wrong": []}
+{"id": "none-margin", "question": "What profit margin do we make on the HX-350?", "files": [], "answer": [], "wrong": []}
+{"id": "none-email", "question": "What is the email address of Nordvik Water?", "files": [], "answer": [], "wrong": []}
+{"id": "none-staff", "question": "How many people work in our warehouse?", "files": [], "answer": [], "wrong": []}

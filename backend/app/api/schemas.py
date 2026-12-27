@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.generation.answer import SourceKind
+from app.ingestion.document import TableInfo
 from app.storage.metadata import FileRecord, JobRecord, JobState
 
 
@@ -51,6 +53,7 @@ class FileOut(BaseModel):
     detected_type: str | None
     page_count: int | None
     chunk_count: int | None
+    tables: list[TableInfo] | None
     created_at: int
     job: JobOut
 
@@ -64,6 +67,7 @@ class FileOut(BaseModel):
             detected_type=file.detected_type,
             page_count=file.page_count,
             chunk_count=file.chunk_count,
+            tables=file.tables,
             created_at=file.created_at,
             job=JobOut.from_record(job),
         )
@@ -92,4 +96,6 @@ class ChatTurn(BaseModel):
 
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
+    # Which files to use. The automatic choice replaces this later.
+    source: SourceKind = "documents"
     history: list[ChatTurn] = Field(default=[], max_length=50)

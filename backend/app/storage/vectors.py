@@ -11,7 +11,7 @@ from typing import Literal
 from qdrant_client import QdrantClient, models
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
-from app.ingestion.document import Chunk
+from app.ingestion.document import Chunk, Modality
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,7 @@ class EmbeddingModelMismatch(Exception):
 @dataclass(frozen=True)
 class Passage:
     chunk_id: str
+    chunk_index: int
     file_id: str
     file_name: str
     text: str
@@ -90,6 +91,7 @@ class VectorStore:
             "workspace_id",
             models.KeywordIndexParams(type=models.KeywordIndexType.KEYWORD, is_tenant=True),
         )
+        self._index("modality", models.PayloadSchemaType.KEYWORD)
         self._index("file_id", models.PayloadSchemaType.KEYWORD)
         self._index("chunk_index", models.PayloadSchemaType.INTEGER)
         self._index(
@@ -150,7 +152,7 @@ class VectorStore:
                     "workspace_id": workspace_id,
                     "file_id": file_id,
                     "file_name": file_name,
-                    "modality": "text",
+                    "modality": chunk.modality,
                     "page": chunk.page,
                     "page_end": chunk.page_end,
                     "heading_path": chunk.heading_path,
@@ -190,16 +192,19 @@ class VectorStore:
         embedding: list[float],
         limit: int,
         mode: SearchMode = "hybrid",
+        modality: Modality = "text",
     ) -> list[Passage]:
         self.prepare()
-        workspace = models.Filter(must=[_equals("workspace_id", workspace_id)])
-        dense = models.Prefetch(query=embedding, using=_DENSE, filter=workspace, limit=limit)
+        scope = models.Filter(
+            must=[_equals("workspace_id", workspace_id), _equals("modality", modality)]
+        )
+        dense = models.Prefetch(query=embedding, using=_DENSE, filter=scope, limit=limit)
         keywords = models.Prefetch(
             query=models.TextQuery(text=question),
             using=_TEXT,
-            filter=workspace,
-            # Judge how rare a word is within this workspace, not across all of them.
-            params=models.SearchParams(idf=models.IdfCorpusParams(corpus=workspace)),
+            filter=scope,
+            # Judge how rare a word is within this scope, not across all of them.
+            params=models.SearchParams(idf=models.IdfCorpusParams(corpus=scope)),
             limit=limit,
         )
         with _translate_errors():
@@ -207,7 +212,7 @@ class VectorStore:
                 self._collection,
                 prefetch=[dense, keywords] if mode == "hybrid" else [dense],
                 query=models.RrfQuery(rrf=models.Rrf()),
-                query_filter=workspace,
+                query_filter=scope,
                 limit=limit,
                 with_payload=True,
             ).points
@@ -226,6 +231,7 @@ def _passage(point: models.ScoredPoint) -> Passage:
     payload = point.payload or {}
     return Passage(
         chunk_id=str(point.id),
+        chunk_index=payload["chunk_index"],
         file_id=payload["file_id"],
         file_name=payload["file_name"],
         text=payload["text"],

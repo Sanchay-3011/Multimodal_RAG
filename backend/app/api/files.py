@@ -76,6 +76,7 @@ def delete_file(
     if not deleted:
         raise not_found("File")
     store.delete_raw(file_id)
+    store.delete_tables(f"{file_id}.")
     try:
         # The worker may have finished indexing between the two deletes above.
         vectors.delete_file(workspace_id, file_id)

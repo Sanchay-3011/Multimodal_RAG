@@ -95,3 +95,15 @@ def test_unreachable_qdrant() -> None:
     assert store.is_reachable() is False
     with pytest.raises(IndexUnavailable):
         store.prepare()
+
+
+def test_tables_and_text_are_searched_apart(store: VectorStore) -> None:
+    add(store, "ws1", ["orders are great"])
+    card = Chunk(0, "Table orders", [], None, None, "table")
+    vectors = embedder.embed_documents([card.text])
+    store.replace_file("ws1", str(uuid.uuid4()), "orders.csv", [card], vectors)
+    query = embedder.embed_query("orders")
+    assert search(store, "ws1", "orders") == ["orders are great"]
+    [found] = store.search("ws1", "orders", query, 10, modality="table")
+    assert (found.text, found.chunk_index) == ("Table orders", 0)
+    assert store.search("ws2", "orders", query, 10, modality="table") == []

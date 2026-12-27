@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.ingestion.detect import BOMS, ValidationFailed
-from app.ingestion.document import ParsedDocument
+from app.ingestion.document import Chunk, ParsedDocument
 
 if TYPE_CHECKING:
     # Pipe ends have a different class on Windows and Linux. This is their shared base.
@@ -39,6 +39,8 @@ class ParserConfig:
 class _Request:
     path: Path
     kind: str
+    file_name: str
+    tables_path: Path
 
 
 @dataclass(frozen=True)
@@ -56,10 +58,11 @@ class DocumentParser:
         self._process: SpawnProcess | None = None
         self._connection: _ConnectionBase[Any, Any] | None = None
 
-    def parse(self, path: Path, kind: str) -> ParsedDocument:
+    def parse(self, path: Path, kind: str, file_name: str, tables_path: Path) -> ParsedDocument:
+        """Read a file. A structured one is loaded into a new DuckDB file at tables_path."""
         connection = self._start()
         try:
-            connection.send(_Request(path, kind))
+            connection.send(_Request(path, kind, file_name, tables_path))
             if not connection.poll(self._timeout):
                 self.close()
                 minutes = self._timeout / 60
@@ -102,14 +105,14 @@ def _serve(connection: "_ConnectionBase[Any, Any]", config: ParserConfig) -> Non
     """Child process: answer requests until the worker goes away."""
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # the worker decides when to stop
     logging.basicConfig(level=logging.WARNING)
-    reader = _Reader(config)
+    documents = _LazyReader(config)
     while True:
         try:
             request: _Request = connection.recv()
         except EOFError:
             return
         try:
-            connection.send(reader.read(request.path, request.kind))
+            connection.send(_read(request, documents))
         except ValidationFailed as exc:
             connection.send(_Failure(exc.code, exc.message))
         except Exception:
@@ -117,6 +120,36 @@ def _serve(connection: "_ConnectionBase[Any, Any]", config: ParserConfig) -> Non
             connection.send(
                 _Failure("parse_failed", "The file could not be read. It may be damaged.")
             )
+
+
+class _LazyReader:
+    """Loading the document models takes seconds, and tables don't need them."""
+
+    def __init__(self, config: ParserConfig) -> None:
+        self._config = config
+        self._reader: _Reader | None = None
+
+    def read(self, path: Path, kind: str) -> ParsedDocument:
+        self._reader = self._reader or _Reader(self._config)
+        return self._reader.read(path, kind)
+
+
+def _read(request: _Request, documents: _LazyReader) -> ParsedDocument:
+    from app.ingestion.tables import TABLE_TYPES, NotTabular, load_tables
+
+    if request.kind in TABLE_TYPES:
+        try:
+            tables = load_tables(request.path, request.kind, request.file_name, request.tables_path)
+        except NotTabular:
+            return documents.read(request.path, "txt")
+        cards = [
+            Chunk(
+                number, table.describe(), [table.sheet] if table.sheet else [], None, None, "table"
+            )
+            for number, table in enumerate(tables)
+        ]
+        return ParsedDocument(cards, None, tables)
+    return documents.read(request.path, request.kind)
 
 
 class _Reader:

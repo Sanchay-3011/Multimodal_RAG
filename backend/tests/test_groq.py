@@ -1,12 +1,14 @@
 import asyncio
 import json
 from collections.abc import Callable
+from typing import Any
 
 import groq
 import httpx
 import pytest
 from pydantic import SecretStr
 
+from app.generation.answer import SqlPlan
 from app.llm.groq import GroqClient, LlmError, Message, Usage
 
 ASK = [Message("system", "Be brief."), Message("user", "Hi")]
@@ -89,3 +91,37 @@ def test_missing_key() -> None:
     with pytest.raises(LlmError) as caught:
         asyncio.run(GroqClient(None).complete("m", ASK))
     assert caught.value.code == "llm_not_configured"
+
+
+def plain(content: str) -> httpx.Response:
+    message = {"role": "assistant", "content": content}
+    body = {
+        "id": "x",
+        "object": "chat.completion",
+        "created": 1,
+        "model": "m",
+        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7},
+    }
+    return httpx.Response(200, json=body)
+
+
+def test_structured_reply_uses_a_strict_schema() -> None:
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return plain('{"can_answer": true, "sql": "SELECT 1"}')
+
+    plan, usage = asyncio.run(client(handler).structured("m", ASK, SqlPlan))
+    assert (plan.can_answer, plan.sql, usage) == (True, "SELECT 1", Usage(5, 2))
+    schema = sent[0]["response_format"]["json_schema"]
+    assert schema["strict"] is True
+    assert schema["schema"]["additionalProperties"] is False
+    assert schema["schema"]["required"] == ["can_answer", "sql"]
+
+
+def test_structured_reply_that_breaks_the_schema() -> None:
+    with pytest.raises(LlmError) as caught:
+        asyncio.run(client(lambda _: plain('{"sql": 5}')).structured("m", ASK, SqlPlan))
+    assert caught.value.code == "llm_failed"

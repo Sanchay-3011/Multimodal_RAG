@@ -8,7 +8,7 @@ from typing import Literal
 
 import groq
 from groq.types.chat import ChatCompletionMessageParam
-from pydantic import SecretStr
+from pydantic import BaseModel, SecretStr, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -62,9 +62,7 @@ class GroqClient:
     async def stream(self, model: str, messages: list[Message]) -> AsyncIterator[str | Usage]:
         """Yield pieces of the answer, then the token usage."""
         if self._client is None:
-            raise LlmError(
-                "llm_not_configured", "GROQ_API_KEY is not set. Add it to .env and restart the API."
-            )
+            raise _not_configured()
         started = time.perf_counter()
         usage = Usage()
         finish_reason: str | None = None
@@ -89,17 +87,45 @@ class GroqClient:
                             yield choice.delta.content
         except groq.APIError as exc:
             raise _translate(exc) from exc
-        logger.info(
-            "llm model=%s input_tokens=%d output_tokens=%d finish=%s latency_ms=%d",
-            model,
-            usage.input_tokens,
-            usage.output_tokens,
-            finish_reason,
-            (time.perf_counter() - started) * 1000,
-        )
+        _log_call(model, usage, finish_reason, started)
         if finish_reason != "stop":
             raise LlmError("answer_cut_off", "The answer was cut off before it finished.")
         yield usage
+
+    async def structured[T: BaseModel](
+        self, model: str, messages: list[Message], reply: type[T]
+    ) -> tuple[T, Usage]:
+        """Get a reply that follows a schema. Groq can't stream these."""
+        if self._client is None:
+            raise _not_configured()
+        started = time.perf_counter()
+        try:
+            completion = await self._client.chat.completions.create(
+                model=model,
+                messages=[_param(message) for message in messages],
+                temperature=0,
+                reasoning_effort="low",
+                include_reasoning=False,
+                max_completion_tokens=MAX_OUTPUT_TOKENS,
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": reply.__name__,
+                        "strict": True,
+                        "schema": reply.model_json_schema(),
+                    },
+                },
+            )
+        except groq.APIError as exc:
+            raise _translate(exc) from exc
+        reported = completion.usage
+        usage = Usage(reported.prompt_tokens, reported.completion_tokens) if reported else Usage()
+        choice = completion.choices[0]
+        _log_call(model, usage, choice.finish_reason, started)
+        try:
+            return reply.model_validate_json(choice.message.content or ""), usage
+        except ValidationError as exc:
+            raise LlmError("llm_failed", "Groq returned an unusable reply.") from exc
 
     async def complete(self, model: str, messages: list[Message]) -> tuple[str, Usage]:
         parts: list[str] = []
@@ -110,6 +136,23 @@ class GroqClient:
             else:
                 parts.append(item)
         return "".join(parts), usage
+
+
+def _not_configured() -> LlmError:
+    return LlmError(
+        "llm_not_configured", "GROQ_API_KEY is not set. Add it to .env and restart the API."
+    )
+
+
+def _log_call(model: str, usage: Usage, finish_reason: str | None, started: float) -> None:
+    logger.info(
+        "llm model=%s input_tokens=%d output_tokens=%d finish=%s latency_ms=%d",
+        model,
+        usage.input_tokens,
+        usage.output_tokens,
+        finish_reason,
+        (time.perf_counter() - started) * 1000,
+    )
 
 
 def _param(message: Message) -> ChatCompletionMessageParam:

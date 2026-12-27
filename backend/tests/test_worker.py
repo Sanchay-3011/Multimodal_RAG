@@ -219,12 +219,12 @@ def test_indexing_stores_chunks_and_counts(
 
 
 def test_types_without_search_support_fail_clearly(client: TestClient, worker: Worker) -> None:
-    body = upload(client, "a.csv", b"id,name\n1,Ann\n")
+    body = upload(client, "a.png", PNG)
     worker.run_once()
     error = get_job(client, body["job_id"])["error"]
     assert error["code"] == "not_supported_yet"
-    assert "CSV" in error["message"]
-    assert upload(client, "a.csv", b"id,name\n1,Ann\n")["state"] == "queued"  # can be retried
+    assert "PNG" in error["message"]
+    assert upload(client, "a.png", PNG)["state"] == "queued"  # can be retried
 
 
 def test_failure_removes_partial_chunks(
@@ -307,6 +307,8 @@ def test_version_1_database_is_upgraded_and_reindexed(
     body = upload(client, "a.txt", b"hello")
     worker.run_once()
     with connect(settings.db_path) as conn:  # back to how Phase 1 left it
+        conn.execute("ALTER TABLE files DROP COLUMN tables_file")
+        conn.execute("ALTER TABLE files DROP COLUMN tables")
         conn.execute("ALTER TABLE files DROP COLUMN page_count")
         conn.execute("ALTER TABLE files DROP COLUMN chunk_count")
         conn.execute("PRAGMA user_version = 1")

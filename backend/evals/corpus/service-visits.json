@@ -1,0 +1,995 @@
+{
+ "exported": "2026-01-05",
+ "visits": [
+  {
+   "visitId": 1,
+   "visitedAt": "2025-04-27T15:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0010",
+   "fault": "E17",
+   "minutes": 221
+  },
+  {
+   "visitId": 2,
+   "visitedAt": "2025-10-05T09:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0004",
+   "fault": "E17",
+   "minutes": 190
+  },
+  {
+   "visitId": 3,
+   "visitedAt": "2025-11-25T10:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0002",
+   "fault": "E42",
+   "minutes": 29
+  },
+  {
+   "visitId": 4,
+   "visitedAt": "2025-02-21T08:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0006",
+   "fault": "E42",
+   "minutes": 221
+  },
+  {
+   "visitId": 5,
+   "visitedAt": "2025-09-23T12:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0005",
+   "fault": "E42",
+   "minutes": 127
+  },
+  {
+   "visitId": 6,
+   "visitedAt": "2025-06-01T14:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0010",
+   "fault": null,
+   "minutes": 33
+  },
+  {
+   "visitId": 7,
+   "visitedAt": "2025-10-17T08:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0002",
+   "fault": null,
+   "minutes": 167
+  },
+  {
+   "visitId": 8,
+   "visitedAt": "2025-08-03T08:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0011",
+   "fault": null,
+   "minutes": 172
+  },
+  {
+   "visitId": 9,
+   "visitedAt": "2025-08-25T14:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0009",
+   "fault": "E17",
+   "minutes": 41
+  },
+  {
+   "visitId": 10,
+   "visitedAt": "2025-04-05T08:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0007",
+   "fault": "E17",
+   "minutes": 22
+  },
+  {
+   "visitId": 11,
+   "visitedAt": "2025-02-07T09:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0003",
+   "fault": null,
+   "minutes": 24
+  },
+  {
+   "visitId": 12,
+   "visitedAt": "2025-12-19T11:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0008",
+   "fault": "E42",
+   "minutes": 32
+  },
+  {
+   "visitId": 13,
+   "visitedAt": "2025-12-23T10:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0012",
+   "fault": "E17",
+   "minutes": 95
+  },
+  {
+   "visitId": 14,
+   "visitedAt": "2025-08-22T12:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0001",
+   "fault": "E17",
+   "minutes": 22
+  },
+  {
+   "visitId": 15,
+   "visitedAt": "2025-01-21T09:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0007",
+   "fault": "E71",
+   "minutes": 99
+  },
+  {
+   "visitId": 16,
+   "visitedAt": "2025-08-20T08:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0006",
+   "fault": "E71",
+   "minutes": 167
+  },
+  {
+   "visitId": 17,
+   "visitedAt": "2025-08-22T10:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0003",
+   "fault": "E17",
+   "minutes": 112
+  },
+  {
+   "visitId": 18,
+   "visitedAt": "2025-11-26T14:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0008",
+   "fault": null,
+   "minutes": 219
+  },
+  {
+   "visitId": 19,
+   "visitedAt": "2025-05-26T13:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0005",
+   "fault": "E71",
+   "minutes": 35
+  },
+  {
+   "visitId": 20,
+   "visitedAt": "2025-10-24T08:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0003",
+   "fault": null,
+   "minutes": 233
+  },
+  {
+   "visitId": 21,
+   "visitedAt": "2025-10-14T11:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0007",
+   "fault": null,
+   "minutes": 195
+  },
+  {
+   "visitId": 22,
+   "visitedAt": "2025-10-25T11:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0008",
+   "fault": "E71",
+   "minutes": 196
+  },
+  {
+   "visitId": 23,
+   "visitedAt": "2025-06-09T12:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0007",
+   "fault": "E42",
+   "minutes": 170
+  },
+  {
+   "visitId": 24,
+   "visitedAt": "2025-05-27T10:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0010",
+   "fault": "E42",
+   "minutes": 90
+  },
+  {
+   "visitId": 25,
+   "visitedAt": "2025-06-18T09:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0009",
+   "fault": null,
+   "minutes": 144
+  },
+  {
+   "visitId": 26,
+   "visitedAt": "2025-04-26T11:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0005",
+   "fault": null,
+   "minutes": 34
+  },
+  {
+   "visitId": 27,
+   "visitedAt": "2025-08-23T11:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0005",
+   "fault": null,
+   "minutes": 212
+  },
+  {
+   "visitId": 28,
+   "visitedAt": "2025-07-15T16:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0002",
+   "fault": null,
+   "minutes": 226
+  },
+  {
+   "visitId": 29,
+   "visitedAt": "2025-02-08T14:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0010",
+   "fault": null,
+   "minutes": 86
+  },
+  {
+   "visitId": 30,
+   "visitedAt": "2025-08-17T11:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0004",
+   "fault": "E42",
+   "minutes": 69
+  },
+  {
+   "visitId": 31,
+   "visitedAt": "2025-03-26T12:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0006",
+   "fault": null,
+   "minutes": 164
+  },
+  {
+   "visitId": 32,
+   "visitedAt": "2025-07-25T16:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0003",
+   "fault": "E42",
+   "minutes": 31
+  },
+  {
+   "visitId": 33,
+   "visitedAt": "2025-06-28T09:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0006",
+   "fault": null,
+   "minutes": 221
+  },
+  {
+   "visitId": 34,
+   "visitedAt": "2025-03-11T08:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0006",
+   "fault": "E71",
+   "minutes": 152
+  },
+  {
+   "visitId": 35,
+   "visitedAt": "2025-02-02T11:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0010",
+   "fault": null,
+   "minutes": 170
+  },
+  {
+   "visitId": 36,
+   "visitedAt": "2025-05-25T12:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0007",
+   "fault": "E17",
+   "minutes": 134
+  },
+  {
+   "visitId": 37,
+   "visitedAt": "2025-05-27T08:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0006",
+   "fault": "E42",
+   "minutes": 66
+  },
+  {
+   "visitId": 38,
+   "visitedAt": "2025-02-01T08:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0001",
+   "fault": null,
+   "minutes": 114
+  },
+  {
+   "visitId": 39,
+   "visitedAt": "2025-08-28T09:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0010",
+   "fault": null,
+   "minutes": 50
+  },
+  {
+   "visitId": 40,
+   "visitedAt": "2025-05-11T11:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0011",
+   "fault": "E17",
+   "minutes": 191
+  },
+  {
+   "visitId": 41,
+   "visitedAt": "2025-03-15T10:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0006",
+   "fault": "E42",
+   "minutes": 204
+  },
+  {
+   "visitId": 42,
+   "visitedAt": "2025-03-02T12:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0006",
+   "fault": "E17",
+   "minutes": 161
+  },
+  {
+   "visitId": 43,
+   "visitedAt": "2025-01-09T16:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0012",
+   "fault": null,
+   "minutes": 34
+  },
+  {
+   "visitId": 44,
+   "visitedAt": "2025-03-11T08:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0004",
+   "fault": "E71",
+   "minutes": 170
+  },
+  {
+   "visitId": 45,
+   "visitedAt": "2025-11-04T15:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0006",
+   "fault": "E71",
+   "minutes": 85
+  },
+  {
+   "visitId": 46,
+   "visitedAt": "2025-02-12T15:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0007",
+   "fault": "E42",
+   "minutes": 132
+  },
+  {
+   "visitId": 47,
+   "visitedAt": "2025-03-22T08:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0008",
+   "fault": "E42",
+   "minutes": 224
+  },
+  {
+   "visitId": 48,
+   "visitedAt": "2025-03-27T11:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0002",
+   "fault": null,
+   "minutes": 115
+  },
+  {
+   "visitId": 49,
+   "visitedAt": "2025-08-04T14:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0001",
+   "fault": "E17",
+   "minutes": 135
+  },
+  {
+   "visitId": 50,
+   "visitedAt": "2025-06-27T11:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0008",
+   "fault": "E17",
+   "minutes": 180
+  },
+  {
+   "visitId": 51,
+   "visitedAt": "2025-03-11T11:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0012",
+   "fault": "E17",
+   "minutes": 66
+  },
+  {
+   "visitId": 52,
+   "visitedAt": "2025-09-05T15:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0003",
+   "fault": "E71",
+   "minutes": 127
+  },
+  {
+   "visitId": 53,
+   "visitedAt": "2025-04-05T08:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0005",
+   "fault": null,
+   "minutes": 234
+  },
+  {
+   "visitId": 54,
+   "visitedAt": "2025-06-26T10:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0005",
+   "fault": null,
+   "minutes": 47
+  },
+  {
+   "visitId": 55,
+   "visitedAt": "2025-08-16T09:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0003",
+   "fault": null,
+   "minutes": 34
+  },
+  {
+   "visitId": 56,
+   "visitedAt": "2025-09-16T12:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0002",
+   "fault": "E71",
+   "minutes": 213
+  },
+  {
+   "visitId": 57,
+   "visitedAt": "2025-06-14T12:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0004",
+   "fault": "E42",
+   "minutes": 44
+  },
+  {
+   "visitId": 58,
+   "visitedAt": "2025-05-14T10:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0001",
+   "fault": "E71",
+   "minutes": 56
+  },
+  {
+   "visitId": 59,
+   "visitedAt": "2025-08-26T16:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0006",
+   "fault": null,
+   "minutes": 55
+  },
+  {
+   "visitId": 60,
+   "visitedAt": "2025-01-26T16:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0005",
+   "fault": "E42",
+   "minutes": 112
+  },
+  {
+   "visitId": 61,
+   "visitedAt": "2025-01-14T11:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0005",
+   "fault": null,
+   "minutes": 66
+  },
+  {
+   "visitId": 62,
+   "visitedAt": "2025-03-17T11:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0012",
+   "fault": "E42",
+   "minutes": 70
+  },
+  {
+   "visitId": 63,
+   "visitedAt": "2025-02-20T15:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0005",
+   "fault": "E42",
+   "minutes": 72
+  },
+  {
+   "visitId": 64,
+   "visitedAt": "2025-10-22T11:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0010",
+   "fault": "E71",
+   "minutes": 71
+  },
+  {
+   "visitId": 65,
+   "visitedAt": "2025-02-23T16:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0007",
+   "fault": "E17",
+   "minutes": 152
+  },
+  {
+   "visitId": 66,
+   "visitedAt": "2025-06-10T15:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0002",
+   "fault": "E17",
+   "minutes": 124
+  },
+  {
+   "visitId": 67,
+   "visitedAt": "2025-03-28T12:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0004",
+   "fault": "E42",
+   "minutes": 164
+  },
+  {
+   "visitId": 68,
+   "visitedAt": "2025-01-06T13:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0010",
+   "fault": null,
+   "minutes": 239
+  },
+  {
+   "visitId": 69,
+   "visitedAt": "2025-06-17T15:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0009",
+   "fault": "E17",
+   "minutes": 50
+  },
+  {
+   "visitId": 70,
+   "visitedAt": "2025-12-08T13:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0012",
+   "fault": null,
+   "minutes": 167
+  },
+  {
+   "visitId": 71,
+   "visitedAt": "2025-05-28T09:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0012",
+   "fault": null,
+   "minutes": 134
+  },
+  {
+   "visitId": 72,
+   "visitedAt": "2025-09-26T16:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0003",
+   "fault": "E17",
+   "minutes": 82
+  },
+  {
+   "visitId": 73,
+   "visitedAt": "2025-04-20T10:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0003",
+   "fault": "E17",
+   "minutes": 99
+  },
+  {
+   "visitId": 74,
+   "visitedAt": "2025-09-27T08:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0001",
+   "fault": "E17",
+   "minutes": 198
+  },
+  {
+   "visitId": 75,
+   "visitedAt": "2025-05-01T15:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0009",
+   "fault": "E42",
+   "minutes": 199
+  },
+  {
+   "visitId": 76,
+   "visitedAt": "2025-02-12T09:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0012",
+   "fault": "E42",
+   "minutes": 31
+  },
+  {
+   "visitId": 77,
+   "visitedAt": "2025-02-15T15:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0010",
+   "fault": null,
+   "minutes": 214
+  },
+  {
+   "visitId": 78,
+   "visitedAt": "2025-02-04T09:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0007",
+   "fault": "E42",
+   "minutes": 158
+  },
+  {
+   "visitId": 79,
+   "visitedAt": "2025-04-05T15:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0012",
+   "fault": null,
+   "minutes": 62
+  },
+  {
+   "visitId": 80,
+   "visitedAt": "2025-11-13T14:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0010",
+   "fault": null,
+   "minutes": 154
+  },
+  {
+   "visitId": 81,
+   "visitedAt": "2025-07-02T13:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0006",
+   "fault": null,
+   "minutes": 81
+  },
+  {
+   "visitId": 82,
+   "visitedAt": "2025-12-14T13:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0007",
+   "fault": null,
+   "minutes": 33
+  },
+  {
+   "visitId": 83,
+   "visitedAt": "2025-09-05T13:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0004",
+   "fault": null,
+   "minutes": 189
+  },
+  {
+   "visitId": 84,
+   "visitedAt": "2025-06-04T16:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0003",
+   "fault": "E17",
+   "minutes": 103
+  },
+  {
+   "visitId": 85,
+   "visitedAt": "2025-04-17T08:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0004",
+   "fault": "E42",
+   "minutes": 127
+  },
+  {
+   "visitId": 86,
+   "visitedAt": "2025-08-21T08:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0001",
+   "fault": "E17",
+   "minutes": 184
+  },
+  {
+   "visitId": 87,
+   "visitedAt": "2025-11-20T12:00:00",
+   "technician": {
+    "name": "Jonas Weber",
+    "base": "Hamburg"
+   },
+   "customerId": "0011",
+   "fault": null,
+   "minutes": 226
+  },
+  {
+   "visitId": 88,
+   "visitedAt": "2025-10-04T12:00:00",
+   "technician": {
+    "name": "Ingrid Moen",
+    "base": "Oslo"
+   },
+   "customerId": "0002",
+   "fault": null,
+   "minutes": 23
+  },
+  {
+   "visitId": 89,
+   "visitedAt": "2025-04-02T12:00:00",
+   "technician": {
+    "name": "Yui Tanaka",
+    "base": "Osaka"
+   },
+   "customerId": "0002",
+   "fault": "E71",
+   "minutes": 108
+  },
+  {
+   "visitId": 90,
+   "visitedAt": "2025-02-02T16:00:00",
+   "technician": {
+    "name": "Paulo Reis",
+    "base": "Lisbon"
+   },
+   "customerId": "0005",
+   "fault": "E17",
+   "minutes": 139
+  }
+ ]
+}

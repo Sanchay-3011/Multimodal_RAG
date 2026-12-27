@@ -1,4 +1,4 @@
-"""Run the golden questions: python -m evals.run [--answers]
+"""Run the golden questions: python -m evals.run [--answers documents|tables|all]
 
 Search is scored locally and costs nothing. --answers also asks Groq and spaces the
 requests out to stay under its per-minute limits.
@@ -19,17 +19,18 @@ from pathlib import Path
 from qdrant_client import QdrantClient
 
 from app.config import Settings
-from app.generation.answer import Citation, Done
+from app.generation.answer import Citation, Done, SourceKind, SqlFailed
 from app.generation.citations import Text
 from app.ingestion.parse import DocumentParser, ParserConfig
 from app.ingestion.upload import accept_upload
 from app.llm.embeddings import Embedder
 from app.llm.groq import LlmError
+from app.retrieval.tables import TableAnswer
 from app.services import Services, create_services, create_vector_store
 from app.storage import metadata
 from app.storage.db import connect
 from app.storage.file_store import FileStore
-from app.storage.vectors import SearchMode
+from app.storage.vectors import Passage, SearchMode
 from app.worker import Worker
 
 HERE = Path(__file__).parent
@@ -50,6 +51,28 @@ class Golden:
     evidence: str | None
     answer: list[str]  # patterns that must all appear
     wrong: list[str]  # patterns that must not appear, such as a similar product's value
+
+
+@dataclass(frozen=True)
+class GoldenTable:
+    id: str
+    question: str
+    files: list[str]  # every file the query needs. Empty means there is no answer.
+    answer: list[str]
+    wrong: list[str]
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    files: set[str]
+    result: TableAnswer | None
+    status: str
+
+
+def load_tables() -> list[GoldenTable]:
+    lines = (HERE / "golden_tables.jsonl").read_text(encoding="utf-8").splitlines()
+    return [GoldenTable(**json.loads(line)) for line in lines]
 
 
 def load_golden() -> list[Golden]:
@@ -116,61 +139,116 @@ def score_search(services: Services, golden: list[Golden], limit: int) -> None:
         )
 
 
+def score_table_search(services: Services, golden: list[GoldenTable], limit: int) -> None:
+    answerable = [item for item in golden if item.files]
+    missed = []
+    for item in answerable:
+        found = services.searcher.search(WORKSPACE, item.question, limit, modality="table")
+        if not set(item.files) <= {card.file_name for card in found}:
+            missed.append(item.id)
+    print(f"\nTable search, {len(answerable)} answerable questions")
+    print(f"every needed file in the top {limit}: {1 - len(missed) / len(answerable):.2f}", end="")
+    print(f"  missed {', '.join(missed) or '-'}")
+
+
 async def score_answers(services: Services, golden: list[Golden], pause: float) -> None:
-    print("\nAnswers")
+    print("\nDocument answers")
     correct = cited = refused = 0
     answerable = sum(1 for item in golden if item.file)
     for position, item in enumerate(golden):
-        if position:
-            await asyncio.sleep(pause)
-        while True:
-            try:
-                text, files, done = await _ask(services, item.question)
-                break
-            except LlmError as exc:
-                if exc.code != "rate_limited" or (exc.retry_after or 0) > 120:
-                    raise SystemExit(f"stopped at {item.id}: {exc.message}") from exc
-                await asyncio.sleep((exc.retry_after or 30) + 1)
+        reply = await _ask(services, item.id, item.question, "documents", pause if position else 0)
         if item.file is None:
-            good = done.status == "no_evidence"
+            good = reply.status == "no_evidence"
             refused += good
         else:
-            right = (
-                done.status == "answered"
-                and all(re.search(pattern, text, re.IGNORECASE) for pattern in item.answer)
-                and not any(re.search(pattern, text, re.IGNORECASE) for pattern in item.wrong)
-            )
+            right = reply.status == "answered" and _matches(reply.text, item.answer, item.wrong)
             correct += right
-            cited += item.file in files
-            good = right and item.file in files
-        print(f"{'ok  ' if good else 'FAIL'} {item.id} [{done.status}] {_squash(text)[:160]}")
+            cited += item.file in reply.files
+            good = right and item.file in reply.files
+        print(
+            f"{'ok  ' if good else 'FAIL'} {item.id} [{reply.status}] {_squash(reply.text)[:160]}"
+        )
     print(f"\ncorrect answers   {correct}/{answerable}")
     print(f"right file cited  {cited}/{answerable}")
     print(f"correct refusals  {refused}/{len(golden) - answerable}")
 
 
-async def _ask(services: Services, question: str) -> tuple[str, set[str], Done]:
+async def score_table_answers(services: Services, golden: list[GoldenTable], pause: float) -> None:
+    print("\nTable answers")
+    correct = results = refused = 0
+    answerable = sum(1 for item in golden if item.files)
+    for position, item in enumerate(golden):
+        reply = await _ask(services, item.id, item.question, "tables", pause if position else 0)
+        if not item.files:
+            good = reply.status == "no_evidence"
+            refused += good
+        else:
+            good = reply.status == "answered" and _matches(reply.text, item.answer, item.wrong)
+            correct += good
+            rows = json.dumps(reply.result.result.rows) if reply.result else ""
+            results += _matches(rows, item.answer, item.wrong)
+        print(
+            f"{'ok  ' if good else 'FAIL'} {item.id} [{reply.status}] {_squash(reply.text)[:200]}"
+        )
+        if reply.result:
+            print(f"       {_squash(reply.result.sql)[:400]}")
+            print(f"       rows {json.dumps(reply.result.result.rows, ensure_ascii=False)[:200]}")
+    print(f"\ncorrect SQL results  {results}/{answerable}")
+    print(f"correct answers      {correct}/{answerable}")
+    print(f"correct refusals     {refused}/{len(golden) - answerable}")
+
+
+def _matches(text: str, wanted: list[str], unwanted: list[str]) -> bool:
+    text = re.sub(r"(?<=\d)[,\s](?=\d{3}\b)", "", text)  # 1,234 and 1 234 count as 1234
+    return all(re.search(pattern, text, re.IGNORECASE) for pattern in wanted) and not any(
+        re.search(pattern, text, re.IGNORECASE) for pattern in unwanted
+    )
+
+
+async def _ask(
+    services: Services, name: str, question: str, source: SourceKind, pause: float
+) -> Reply:
+    await asyncio.sleep(pause)
+    while True:
+        try:
+            return await _ask_once(services, question, source)
+        except LlmError as exc:
+            if exc.code != "rate_limited" or (exc.retry_after or 0) > 120:
+                raise SystemExit(f"stopped at {name}: {exc.message}") from exc
+            await asyncio.sleep((exc.retry_after or 30) + 1)
+        except SqlFailed:
+            return Reply("", set(), None, "sql_failed")
+
+
+async def _ask_once(services: Services, question: str, source: SourceKind) -> Reply:
     text = ""
     files: set[str] = set()
-    async for event in services.answerer.answer(WORKSPACE, question, []):
+    result: TableAnswer | None = None
+    async for event in services.answerer.answer(WORKSPACE, question, [], source):
         match event:
             case Text(piece):
                 text += piece
-            case Citation(_, passage):
+            case Citation(_, TableAnswer() as result):
+                files |= {table.file_name for table in result.tables}
+            case Citation(_, Passage() as passage):
                 files.add(passage.file_name)
             case Done():
-                return text, files, event
+                return Reply(text, files, result, event.status)
     raise RuntimeError("the answer never finished")
 
 
 async def main() -> None:
     arguments = argparse.ArgumentParser()
-    arguments.add_argument("--answers", action="store_true", help="also ask Groq (uses quota)")
+    arguments.add_argument(
+        "--answers", choices=["documents", "tables", "all"], help="also ask Groq (uses quota)"
+    )
+    arguments.add_argument("--only", default="", help="ask only questions whose ID matches this")
     arguments.add_argument("--pause", type=float, default=25, help="seconds between questions")
     options = arguments.parse_args()
     logging.basicConfig(level=logging.WARNING)
 
-    golden = load_golden()
+    golden = [item for item in load_golden() if re.search(options.only, item.id)]
+    tables = [item for item in load_tables() if re.search(options.only, item.id)]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data_dir:
         # A separate folder and collection, so evals never touch real data.
         settings = Settings(data_dir=Path(data_dir), qdrant_collection=f"evals_{uuid.uuid4().hex}")
@@ -178,10 +256,16 @@ async def main() -> None:
         try:
             ingest(settings)
             services = create_services(settings)
-            score_search(services, golden, settings.answer_passages)
-            if options.answers:
+            if any(item.file for item in golden):
+                score_search(services, golden, settings.answer_passages)
+            if any(item.files for item in tables):
+                score_table_search(services, tables, settings.sql_tables)
+            if options.answers in ("documents", "all"):
                 print(f"\nanswer model {settings.llm_model}")
                 await score_answers(services, golden, options.pause)
+            if options.answers in ("tables", "all"):
+                print(f"\nSQL model {settings.llm_sql_model}, answer model {settings.llm_model}")
+                await score_table_answers(services, tables, options.pause)
             await services.llm.close()
         finally:
             QdrantClient(url=settings.qdrant_url).delete_collection(settings.qdrant_collection)

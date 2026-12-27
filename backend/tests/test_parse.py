@@ -72,7 +72,7 @@ def test_broken_child_process_fails_one_file(
     parser = DocumentParser(CONFIG, timeout)
     for _ in range(2):  # the second file gets a fresh process
         with pytest.raises(ValidationFailed) as caught:
-            parser.parse(Path("x"), "pdf")
+            parser.parse(Path("x"), "pdf", "x.pdf", Path("unused"))
         assert caught.value.code == code
         assert parser._process is None
 
@@ -83,3 +83,20 @@ def test_bad_pdfs_are_rejected_early(tmp_path: Path) -> None:
     with pytest.raises(ValidationFailed) as caught:
         parse._check_pdf(path, 10)
     assert caught.value.code == "corrupt_file"
+
+
+def test_tables_load_in_the_child_process(tmp_path: Path) -> None:
+    source, target = tmp_path / "raw", tmp_path / "out.duckdb"
+    source.write_bytes(b"id,name\n1,Ann\n2,Bo\n")
+    parser = DocumentParser(CONFIG, 60)
+    try:
+        parsed = parser.parse(source, "csv", "people.csv", target)
+        assert parsed.tables and parsed.tables[0].row_count == 2
+        assert parsed.chunks[0].modality == "table"
+        assert target.exists()
+        source.write_bytes(b"id,name\n")
+        with pytest.raises(ValidationFailed) as caught:
+            parser.parse(source, "csv", "people.csv", target)
+        assert caught.value.code == "no_rows"
+    finally:
+        parser.close()

@@ -3,9 +3,11 @@
 Upload structured and unstructured files, then ask questions about them with cited answers.
 The full design is in [CLAUDE.md](CLAUDE.md).
 
-**Status: Phase 2.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
-answers with checked citations. Tables, images, audio, video and the web interface come in later
-phases. Those files can be uploaded, but their jobs fail with "can't be searched yet".
+**Status: Phase 3.** Ask questions about PDF, DOCX, PPTX, HTML, Markdown and text files, and get
+answers with checked citations. Ask about CSV, Excel, Parquet and JSON files, and get answers
+worked out with SQL, together with the query and its result. Images, audio, video, automatic
+choice between documents and tables, and the web interface come in later phases. Images, audio
+and video can be uploaded, but their jobs fail with "can't be searched yet".
 
 ## Requirements
 
@@ -32,7 +34,8 @@ downloads Docling's layout and OCR models. If `uv sync` times out on a slow conn
 Data goes to `~/.multimodal_rag`. Keep it out of OneDrive and similar synced folders.
 
 **What leaves your computer:** each question, recent chat history and the few best-matching
-passages go to Groq. Whole files, embeddings and searches stay local.
+passages go to Groq. For tables, it is the column names, a few sample values per column, and the
+rows of the query result (up to 50). Whole files, embeddings and searches stay local.
 
 There is no authentication. Workspaces keep files apart but do not protect them, so don't
 expose the API beyond your own machine.
@@ -46,12 +49,17 @@ curl -F "file=@report.pdf" http://127.0.0.1:8000/workspaces/demo/files
 curl http://127.0.0.1:8000/workspaces/demo/jobs/JOB_ID
 curl http://127.0.0.1:8000/workspaces/demo/files
 curl -N http://127.0.0.1:8000/workspaces/demo/chat -H "Content-Type: application/json" -d "{\"question\": \"What is this about?\"}"
+curl -N http://127.0.0.1:8000/workspaces/demo/chat -H "Content-Type: application/json" -d "{\"question\": \"What were total sales in March?\", \"source\": \"tables\"}"
 curl -X DELETE http://127.0.0.1:8000/workspaces/demo/files/FILE_ID
 ```
 
 The chat reply is a stream of events: `text`, `citation`, then `done` with a status, or `error`.
 The status is `answered`, `no_evidence` (your files don't say) or `unsupported` (an answer came
 back without a valid citation, so don't trust it).
+
+`source` is `documents` (the default) or `tables`. A table citation holds the files, the SQL that
+ran and the rows it returned, so you can check the numbers yourself. The files list shows how each
+table was read: its columns, types, and any title or total rows that were left out.
 
 A job moves from `queued` to `processing`, then to `ready` or `failed` with a reason. If the
 worker dies mid-job, the job is picked up again about 30 seconds later, up to 3 attempts.
@@ -63,5 +71,5 @@ cd backend
 uv run pytest                    # tests of the vector store are skipped if Qdrant is off
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests evals
 uv run python -m evals.run       # search quality on the golden questions, free
-uv run python -m evals.run --answers    # also answer quality, uses Groq quota
+uv run python -m evals.run --answers all    # also answers, uses Groq quota (or: documents, tables)
 ```

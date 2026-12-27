@@ -15,10 +15,15 @@ Events = list[tuple[str, dict[str, Any]]]
 
 
 def ask(
-    client: TestClient, question: str, workspace: str = "ws1", history: list[Any] | None = None
+    client: TestClient,
+    question: str,
+    workspace: str = "ws1",
+    history: list[Any] | None = None,
+    source: str = "documents",
 ) -> Events:
     response = client.post(
-        f"/workspaces/{workspace}/chat", json={"question": question, "history": history or []}
+        f"/workspaces/{workspace}/chat",
+        json={"question": question, "history": history or [], "source": source},
     )
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("text/event-stream")

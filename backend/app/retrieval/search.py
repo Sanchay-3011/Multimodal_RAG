@@ -3,6 +3,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+from app.ingestion.document import Modality
 from app.llm.embeddings import Embedder
 from app.llm.rerank import Reranker
 from app.storage import metadata
@@ -35,11 +36,14 @@ class Searcher:
         *,
         mode: SearchMode = "hybrid",
         rerank: bool = True,
+        modality: Modality = "text",
     ) -> list[Passage]:
         """Find the best passages. Blocking, so call it from a worker thread."""
         started = time.perf_counter()
         embedding = self._embedder.embed_query(question)
-        found = self._vectors.search(workspace_id, question, embedding, self._candidates, mode)
+        found = self._vectors.search(
+            workspace_id, question, embedding, self._candidates, mode, modality
+        )
         passages = self._only_ready(workspace_id, found)
         if rerank and passages:
             scores = self._reranker.score(question, [item.indexed_text for item in passages])
@@ -50,7 +54,8 @@ class Searcher:
             )
         passages = passages[:limit]
         logger.info(
-            "search route=vector workspace=%s found=%d kept=%s latency_ms=%d",
+            "search modality=%s workspace=%s found=%d kept=%s latency_ms=%d",
+            modality,
             workspace_id,
             len(found),
             [(item.chunk_id, round(item.score, 4)) for item in passages],

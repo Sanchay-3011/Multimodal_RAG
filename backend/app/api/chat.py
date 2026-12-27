@@ -7,10 +7,11 @@ from fastapi.responses import StreamingResponse
 
 from app.api.deps import AnswererDep, WorkspaceId
 from app.api.schemas import ChatRequest
-from app.generation.answer import Answerer, Citation, Done
+from app.generation.answer import Answerer, Citation, Done, SourceKind, SqlFailed
 from app.generation.citations import Text
 from app.llm.groq import LlmError, Message
-from app.storage.vectors import IndexUnavailable
+from app.retrieval.tables import TableAnswer
+from app.storage.vectors import IndexUnavailable, Passage
 
 logger = logging.getLogger(__name__)
 
@@ -24,34 +25,22 @@ async def chat(
     """Stream the answer as server-sent events: text, citation, then done or error."""
     history = [Message(turn.role, turn.content) for turn in body.history]
     return StreamingResponse(
-        _stream(answerer, workspace_id, body.question, history),
+        _stream(answerer, workspace_id, body.question, history, body.source),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
 async def _stream(
-    answerer: Answerer, workspace_id: str, question: str, history: list[Message]
+    answerer: Answerer, workspace_id: str, question: str, history: list[Message], source: SourceKind
 ) -> AsyncIterator[str]:
     try:
-        async for event in answerer.answer(workspace_id, question, history):
+        async for event in answerer.answer(workspace_id, question, history, source):
             match event:
                 case Text(text):
                     yield _sse("text", {"text": text})
-                case Citation(number, passage):
-                    yield _sse(
-                        "citation",
-                        {
-                            "number": number,
-                            "chunk_id": passage.chunk_id,
-                            "file_id": passage.file_id,
-                            "file_name": passage.file_name,
-                            "page": passage.page,
-                            "page_end": passage.page_end,
-                            "heading_path": passage.heading_path,
-                            "quote": passage.text,
-                        },
-                    )
+                case Citation(number, cited):
+                    yield _sse("citation", {"number": number, **_citation(cited)})
                 case Done(status, searched, usage):
                     yield _sse(
                         "done",
@@ -68,6 +57,10 @@ async def _stream(
         yield _sse(
             "error", {"code": exc.code, "message": exc.message, "retry_after": exc.retry_after}
         )
+    except SqlFailed:
+        yield _error(
+            "sql_failed", "I couldn't write a working query for that. Try asking it differently."
+        )
     except IndexUnavailable:
         logger.exception("search failed")
         yield _error("index_unavailable", "The search index is not available. Is Qdrant running?")
@@ -75,6 +68,36 @@ async def _stream(
         # The response has started, so the normal error handler can't step in.
         logger.exception("chat failed")
         yield _error("internal_error", "Something went wrong on the server.")
+
+
+def _citation(source: Passage | TableAnswer) -> dict[str, object]:
+    if isinstance(source, Passage):
+        return {
+            "kind": "passage",
+            "chunk_id": source.chunk_id,
+            "file_id": source.file_id,
+            "file_name": source.file_name,
+            "page": source.page,
+            "page_end": source.page_end,
+            "heading_path": source.heading_path,
+            "quote": source.text,
+        }
+    return {
+        "kind": "query",
+        "tables": [
+            {
+                "file_id": table.file_id,
+                "file_name": table.file_name,
+                "sheet": table.info.sheet,
+                "table": table.info.name,
+            }
+            for table in source.tables
+        ],
+        "sql": source.sql,
+        "columns": source.result.columns,
+        "rows": source.result.rows,
+        "truncated": source.result.truncated,
+    }
 
 
 def _error(code: str, message: str) -> str:

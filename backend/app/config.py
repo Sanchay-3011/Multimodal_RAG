@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     reranker_model: str
     llm_model: str
     llm_rewrite_model: str
+    llm_sql_model: str
     groq_api_key: SecretStr | None = None
 
     qdrant_url: str = "http://127.0.0.1:6333"
@@ -29,6 +30,10 @@ class Settings(BaseSettings):
     chunk_max_tokens: int = Field(default=512, gt=0)
     search_candidates: int = Field(default=30, gt=0)
     answer_passages: int = Field(default=6, gt=0)
+    sql_tables: int = Field(default=4, gt=0)
+    sql_timeout_seconds: float = Field(default=10.0, gt=0)
+    sql_memory_mb: int = Field(default=1024, gt=0)
+    sql_max_rows: int = Field(default=50, gt=0)
 
     worker_poll_seconds: float = Field(default=1.0, gt=0)
     worker_lease_seconds: float = Field(default=30.0, gt=0)

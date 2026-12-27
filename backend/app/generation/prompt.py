@@ -1,7 +1,9 @@
 import json
+from collections.abc import Sequence
 
 from app.llm.groq import Message
 from app.prompts import load_prompt
+from app.retrieval.tables import TableAnswer
 from app.storage.vectors import Passage
 
 HISTORY_TURNS = 6
@@ -36,3 +38,33 @@ def answer_messages(question: str, passages: list[Passage]) -> list[Message]:
     ]
     content = "Passages (JSON, one per line):\n" + "\n".join(lines) + f"\n\nQuestion:\n{question}"
     return [Message("system", load_prompt("answer")), Message("user", content)]
+
+
+def sql_messages(
+    question: str, cards: Sequence[str], failures: Sequence[tuple[str, str]]
+) -> list[Message]:
+    """Ask for a query. Failures are earlier queries with the reason each didn't work."""
+    lines = [json.dumps({"table": card}, ensure_ascii=False) for card in cards]
+    content = "Tables (JSON, one per line):\n" + "\n".join(lines) + f"\n\nQuestion:\n{question}"
+    if failures:
+        tried = [json.dumps({"sql": sql, "error": error}) for sql, error in failures]
+        content += "\n\nThese queries failed. Write a corrected one:\n" + "\n".join(tried)
+    return [Message("system", load_prompt("sql")), Message("user", content)]
+
+
+def table_answer_messages(question: str, answer: TableAnswer) -> list[Message]:
+    notes = {
+        f"{table.info.name}.{column.name}": column.note
+        for table in answer.tables
+        for column in table.info.columns
+        if column.note
+    }
+    result = {
+        "query": answer.sql,
+        "column_notes": notes,
+        "columns": answer.result.columns,
+        "rows": answer.result.rows,
+        "more_rows": answer.result.truncated,
+    }
+    content = f"Result 1 (JSON):\n{json.dumps(result, ensure_ascii=False)}\n\nQuestion:\n{question}"
+    return [Message("system", load_prompt("table_answer")), Message("user", content)]

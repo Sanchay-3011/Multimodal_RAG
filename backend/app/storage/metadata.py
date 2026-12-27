@@ -7,7 +7,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal, cast
 
+from pydantic import TypeAdapter
+
+from app.ingestion.document import TableInfo
 from app.storage.db import now_ms
+
+_TABLES = TypeAdapter(list[TableInfo])
 
 JobState = Literal["queued", "processing", "ready", "failed"]
 
@@ -38,6 +43,8 @@ class FileRecord:
     created_at: int
     page_count: int | None = None
     chunk_count: int | None = None
+    tables_file: str | None = None
+    tables: list[TableInfo] | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +70,8 @@ def _file(row: sqlite3.Row) -> FileRecord:
         created_at=row["created_at"],
         page_count=row["page_count"],
         chunk_count=row["chunk_count"],
+        tables_file=row["tables_file"],
+        tables=_TABLES.validate_json(row["tables"]) if row["tables"] else None,
     )
 
 
@@ -106,7 +115,7 @@ def rename_for_retry(
 ) -> None:
     conn.execute(
         "UPDATE files SET file_name = ?, extension = ?, detected_type = NULL,"
-        " page_count = NULL, chunk_count = NULL"
+        " page_count = NULL, chunk_count = NULL, tables_file = NULL, tables = NULL"
         " WHERE workspace_id = ? AND id = ?",
         (file_name, extension, workspace_id, file_id),
     )
@@ -157,6 +166,12 @@ def ready_file_ids(
 def file_exists(conn: sqlite3.Connection, file_id: str) -> bool:
     """Internal cleanup check, not reachable from the API."""
     return conn.execute("SELECT 1 FROM files WHERE id = ?", (file_id,)).fetchone() is not None
+
+
+def tables_file_in_use(conn: sqlite3.Connection, name: str) -> bool:
+    """Internal cleanup check, not reachable from the API."""
+    row = conn.execute("SELECT 1 FROM files WHERE tables_file = ?", (name,)).fetchone()
+    return row is not None
 
 
 # Jobs
@@ -235,6 +250,8 @@ def mark_ready(
     detected_type: str,
     page_count: int | None,
     chunk_count: int,
+    tables_file: str | None = None,
+    tables: list[TableInfo] | None = None,
 ) -> bool:
     """Finish a job. Returns False if this worker no longer owns it."""
     cursor = conn.execute(
@@ -246,8 +263,16 @@ def mark_ready(
     if cursor.rowcount == 0:
         return False
     conn.execute(
-        "UPDATE files SET detected_type = ?, page_count = ?, chunk_count = ? WHERE id = ?",
-        (detected_type, page_count, chunk_count, job.file_id),
+        "UPDATE files SET detected_type = ?, page_count = ?, chunk_count = ?,"
+        " tables_file = ?, tables = ? WHERE id = ?",
+        (
+            detected_type,
+            page_count,
+            chunk_count,
+            tables_file,
+            _TABLES.dump_json(tables).decode() if tables else None,
+            job.file_id,
+        ),
     )
     return True
 

@@ -28,7 +28,7 @@ def find(chunks: list[Chunk], text: str) -> Chunk:
 
 
 def test_pdf_keeps_pages_and_parent_headings(parser: DocumentParser) -> None:
-    parsed = parser.parse(CORPUS / "pump-manual.pdf", "pdf")
+    parsed = parser.parse(CORPUS / "pump-manual.pdf", "pdf", "pump-manual.pdf", Path("unused"))
     assert parsed.page_count == 5
     chunk = find(parsed.chunks, "22 newton metres")
     assert chunk.page == 3
@@ -37,13 +37,17 @@ def test_pdf_keeps_pages_and_parent_headings(parser: DocumentParser) -> None:
 
 
 def test_scan_is_read_with_ocr(parser: DocumentParser) -> None:
-    parsed = parser.parse(CORPUS / "calibration-scan.pdf", "pdf")
+    parsed = parser.parse(
+        CORPUS / "calibration-scan.pdf", "pdf", "calibration-scan.pdf", Path("unused")
+    )
     assert "HC-88213" in find(parsed.chunks, "0.04 bar").text
 
 
 def test_office_files(parser: DocumentParser) -> None:
-    handbook = parser.parse(CORPUS / "employee-handbook.docx", "docx")
+    handbook = parser.parse(
+        CORPUS / "employee-handbook.docx", "docx", "employee-handbook.docx", Path("unused")
+    )
     assert handbook.page_count is None
     assert find(handbook.chunks, "| Japan").heading_path[-1] == "Daily allowance"
-    deck = parser.parse(CORPUS / "q3-review.pptx", "pptx")
+    deck = parser.parse(CORPUS / "q3-review.pptx", "pptx", "q3-review.pptx", Path("unused"))
     assert (deck.page_count, find(deck.chunks, "up 21 percent").page) == (6, 2)

@@ -8,9 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from docling_core.transforms.chunker.tokenizer.base import BaseTokenizer
+from pydantic import BaseModel
 
-from app.ingestion.document import Chunk, ParsedDocument
-from app.ingestion.parse import DocumentParser, ParserConfig
+from app.ingestion.document import Chunk, Modality, ParsedDocument
+from app.ingestion.parse import DocumentParser, ParserConfig, _LazyReader, _read, _Request
+from app.ingestion.tables import TABLE_TYPES
 from app.llm.embeddings import Embedder
 from app.llm.groq import GroqClient, Message, Usage
 from app.llm.rerank import Reranker
@@ -59,12 +61,15 @@ class FakeReranker(Reranker):
 
 
 class FakeParser(DocumentParser):
-    """Every line of the file is a chunk."""
+    """Every line of the file is a chunk. Tables are loaded for real."""
 
     def __init__(self) -> None:
         super().__init__(ParserConfig("fake", 50, 10), 1)
 
-    def parse(self, path: Path, kind: str) -> ParsedDocument:
+    def parse(self, path: Path, kind: str, file_name: str, tables_path: Path) -> ParsedDocument:
+        if kind in TABLE_TYPES:
+            request = _Request(path, kind, file_name, tables_path)
+            return _read(request, _LazyReader(self._config))
         lines = path.read_text(encoding="utf-8").splitlines()
         return ParsedDocument([Chunk(i, line, [], None, None) for i, line in enumerate(lines)], 1)
 
@@ -72,6 +77,7 @@ class FakeParser(DocumentParser):
 class FakeVectors(VectorStore):
     def __init__(self) -> None:
         self.files: dict[tuple[str, str], list[Passage]] = {}
+        self.modalities: dict[str, Modality] = {}
         self.available = True
 
     def _check(self) -> None:
@@ -93,9 +99,11 @@ class FakeVectors(VectorStore):
         embeddings: list[list[float]],
     ) -> None:
         self._check()
+        self.modalities |= {f"{file_id}-{chunk.index}": chunk.modality for chunk in chunks}
         self.files[workspace_id, file_id] = [
             Passage(
                 chunk_id=f"{file_id}-{chunk.index}",
+                chunk_index=chunk.index,
                 file_id=file_id,
                 file_name=file_name,
                 text=chunk.text,
@@ -119,10 +127,11 @@ class FakeVectors(VectorStore):
         embedding: list[float],
         limit: int,
         mode: SearchMode = "hybrid",
+        modality: Modality = "text",
     ) -> list[Passage]:
         self._check()
         found = [p for (ws, _), stored in self.files.items() if ws == workspace_id for p in stored]
-        return found[:limit]
+        return [p for p in found if self.modalities.get(p.chunk_id, "text") == modality][:limit]
 
 
 class FakeLlm(GroqClient):
@@ -130,7 +139,7 @@ class FakeLlm(GroqClient):
 
     def __init__(self) -> None:
         super().__init__(None)
-        self.replies: list[Sequence[str] | Exception] = []
+        self.replies: list[Sequence[str] | BaseModel | Exception] = []
         self.calls: list[tuple[str, list[Message]]] = []
 
     async def stream(self, model: str, messages: list[Message]) -> AsyncIterator[str | Usage]:
@@ -138,9 +147,20 @@ class FakeLlm(GroqClient):
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
+        assert not isinstance(reply, BaseModel)
         for piece in reply:
             yield piece
         yield Usage(100, 10)
+
+    async def structured[T: BaseModel](
+        self, model: str, messages: list[Message], reply: type[T]
+    ) -> tuple[T, Usage]:
+        self.calls.append((model, messages))
+        scripted = self.replies.pop(0)
+        if isinstance(scripted, Exception):
+            raise scripted
+        assert isinstance(scripted, reply)
+        return scripted, Usage(100, 10)
 
 
 # Replacements for the parser's child process. They must be importable by name.

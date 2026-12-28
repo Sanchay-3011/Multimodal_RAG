@@ -357,7 +357,8 @@ async def main() -> None:
         settings = Settings(data_dir=Path(data_dir), qdrant_collection=f"evals_{uuid.uuid4().hex}")
         print(f"embedding {settings.embedding_model}\nreranker  {settings.reranker_model}")
         try:
-            left_out = ingest(settings, options.captions)
+            # In a thread, because describing pictures starts an event loop of its own.
+            left_out = await asyncio.to_thread(ingest, settings, options.captions)
             if left_out:
                 golden = [item for item in golden if item.file not in left_out]
                 print(f"no descriptions saved, so skipped: {', '.join(sorted(left_out))}")

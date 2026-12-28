@@ -144,6 +144,7 @@ Every chunk carries: `workspace_id, file_id, file_name, modality, page, heading_
 - winget changes the PATH only for new terminals. Until then, set `FFMPEG_PATH` and `FFPROBE_PATH`.
 - Groq's free plan allows about one question a minute, and 100 requests a day per model. A table question takes at least 2. Strict structured outputs can't be streamed. Its limits apply to the whole organization.
 - Changing the embedding model means re-indexing everything. Store the model name with the collection and refuse to mix.
+- The GitHub Pages demo (`frontend/lib/demo.ts`) has no server: it replays the answers in `frontend/demo/data.json`, recorded from the real app. Record them again when the shape of citations or files changes, and never write answers by hand.
 
 ## Commands
 
@@ -162,6 +163,7 @@ uv run python -m evals.run --captions             # describes new corpus picture
 uv run python -m evals.run --routes               # checks the router, uses only its quota
 cd frontend && npm run dev                       # http://127.0.0.1:3000
 npm test && npm run lint && npm run build         # in frontend/
+npm run build:demo                               # in frontend/: the GitHub Pages demo, as plain files in out/
 ```
 
 ## Code rules

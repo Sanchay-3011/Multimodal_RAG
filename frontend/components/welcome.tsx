@@ -1,4 +1,5 @@
 import type { StoredFile } from "@/lib/api";
+import { DEMO, DEMO_QUESTIONS, REPOSITORY } from "@/lib/demo";
 import { KINDS, kindOf, type Kind } from "@/lib/kinds";
 import { KindIcon } from "./icons";
 
@@ -38,7 +39,13 @@ export function Welcome({ onPick }: { onPick: (kinds: Kind[]) => void }) {
 }
 
 /** The start of a chat when there are files already. */
-export function Ready({ files }: { files: StoredFile[] }) {
+export function Ready({
+  files,
+  onAsk,
+}: {
+  files: StoredFile[];
+  onAsk: (question: string) => void;
+}) {
   const waiting = files.filter((file) => ["queued", "processing"].includes(file.job.state)).length;
   const ready = files.filter((file) => file.job.state === "ready");
   const kinds = KINDS.filter((kind) => ready.some((file) => kindOf(file.file_name) === kind.id));
@@ -60,6 +67,34 @@ export function Ready({ files }: { files: StoredFile[] }) {
         {waiting > 0 && `${count(waiting)} still being read.`}
         {!ready.length && !waiting && "The files in this workspace could not be read."}
       </p>
+      {DEMO && <DemoStart onAsk={onAsk} />}
     </div>
+  );
+}
+
+function DemoStart({ onAsk }: { onAsk: (question: string) => void }) {
+  return (
+    <>
+      <ul className="mt-2 grid w-full gap-3 text-left sm:grid-cols-2">
+        {DEMO_QUESTIONS.map((question) => (
+          <li key={question}>
+            <button
+              type="button"
+              className="glass glass-button h-full w-full rounded-3xl px-5 py-4 text-left text-[15px] font-medium"
+              onClick={() => onAsk(question)}
+            >
+              {question}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="max-w-prose text-sm text-pretty text-muted">
+        This is a demo that replays answers recorded from the real app.{" "}
+        <a className="text-accent underline" href={REPOSITORY}>
+          Get the app on GitHub
+        </a>{" "}
+        to ask about your own files.
+      </p>
+    </>
   );
 }

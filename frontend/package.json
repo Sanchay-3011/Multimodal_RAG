@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev -H 127.0.0.1",
     "build": "next build",
+    "build:demo": "node scripts/build-demo.mjs",
     "start": "next start -H 127.0.0.1",
     "lint": "eslint",
     "types": "tsc --noEmit",

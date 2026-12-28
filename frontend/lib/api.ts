@@ -1,3 +1,4 @@
+import { DEMO, demoUrl, NO_UPLOADS, respond } from "./demo";
 import { decode, readEvents } from "./sse";
 import type { Turn } from "./history";
 
@@ -86,10 +87,10 @@ const chatsUrl = (workspace: string) => `${API_URL}/workspaces/${workspace}/chat
 const filesUrl = (workspace: string) => `${API_URL}/workspaces/${workspace}/files`;
 
 export const contentUrl = (workspace: string, fileId: string) =>
-  `${filesUrl(workspace)}/${fileId}/content`;
+  DEMO ? demoUrl(fileId) : `${filesUrl(workspace)}/${fileId}/content`;
 
 export const imageUrl = (workspace: string, fileId: string, name: string) =>
-  `${filesUrl(workspace)}/${fileId}/images/${name}`;
+  DEMO ? demoUrl(name) : `${filesUrl(workspace)}/${fileId}/images/${name}`;
 
 function messageFrom(body: string): string {
   try {
@@ -103,7 +104,7 @@ function messageFrom(body: string): string {
 async function request(url: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(url, init);
+    response = await (DEMO ? respond(url, init) : fetch(url, init));
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new Error(UNREACHABLE);
@@ -144,6 +145,7 @@ export function uploadFile(
   file: File,
   onProgress: (fraction: number) => void,
 ): Promise<{ duplicate: boolean }> {
+  if (DEMO) return Promise.reject(new Error(NO_UPLOADS));
   return new Promise((resolve, reject) => {
     const body = new FormData();
     body.append("file", file);

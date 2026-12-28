@@ -106,8 +106,8 @@ export function Chat({
     if (count) void end.current?.scrollIntoView({ block: "end" });
   }, [count]);
 
-  async function send() {
-    const question = draft.trim();
+  async function send(text = draft) {
+    const question = text.trim();
     if (!question || working || !items) return;
     const id = crypto.randomUUID();
     const change = (update: (item: Item) => Partial<Item>) =>
@@ -161,7 +161,7 @@ export function Chat({
           className={`mx-auto flex min-h-full flex-col gap-6 pt-6 pb-44 ${isStarted ? "max-w-3xl" : "max-w-4xl"}`}
         >
           {!isStarted && files && isEmpty && <Welcome onPick={onPick} />}
-          {!isStarted && files && !isEmpty && <Ready files={files} />}
+          {!isStarted && files && !isEmpty && <Ready files={files} onAsk={(question) => void send(question)} />}
           {problem && (
             <p role="alert" className="text-danger">
               {problem}

@@ -27,7 +27,7 @@ function chatFromAddress(): OpenChat {
 }
 
 function showInAddress(id: string | null) {
-  window.history.replaceState(null, "", id ? `?chat=${encodeURIComponent(id)}` : "/");
+  window.history.replaceState(null, "", id ? `?chat=${encodeURIComponent(id)}` : window.location.pathname);
 }
 
 function subscribe(onChange: () => void) {

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" role="img" aria-label="Multimodal RAG. Add anything. Ask about all of it.">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#04161a"/><stop offset="1" stop-color="#062b33"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#8ff0cf"/></linearGradient>
+    <linearGradient id="c1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4aa3ff"/><stop offset="1" stop-color="#1660d8"/></linearGradient>
+    <linearGradient id="c2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a4a"/><stop offset="1" stop-color="#d8521a"/></linearGradient>
+    <linearGradient id="c3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6b81"/><stop offset="1" stop-color="#cf1f4c"/></linearGradient>
+    <linearGradient id="c4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#35c6d8"/><stop offset="1" stop-color="#0b7d96"/></linearGradient>
+    <linearGradient id="c5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4bd07f"/><stop offset="1" stop-color="#168a48"/></linearGradient>
+    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="38"/></filter>
+    <clipPath id="frame"><rect width="1280" height="420" rx="32"/></clipPath>
+    <style>
+      text { font-family: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif; }
+      .w { animation: drift 14s ease-in-out infinite alternate; }
+      .w2 { animation-duration: 19s; animation-direction: alternate-reverse; }
+      .w3 { animation-duration: 24s; }
+      .sun { animation: glow 9s ease-in-out infinite alternate; }
+      .t { animation: float 6s ease-in-out infinite alternate; }
+      .t2 { animation-delay: -1.2s; } .t3 { animation-delay: -2.4s; } .t4 { animation-delay: -3.6s; } .t5 { animation-delay: -4.8s; }
+      @keyframes drift { from { transform: translateX(-60px); } to { transform: translateX(60px); } }
+      @keyframes glow { from { opacity: .65; } to { opacity: 1; } }
+      @keyframes float { from { transform: translateY(5px); } to { transform: translateY(-7px); } }
+      @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+    </style>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="420" fill="url(#sky)"/>
+    <circle class="sun" cx="1090" cy="110" r="130" fill="#c4491f" filter="url(#soft)"/>
+    <path class="w w3" d="M-100 300C120 200 320 330 560 280S980 130 1400 220V460H-100Z" fill="#0c3f4b"/>
+    <path class="w w2" d="M-100 350C160 270 380 400 640 330S1060 220 1400 290V460H-100Z" fill="#0f6259"/>
+    <path class="w" d="M-100 410C200 350 460 440 720 390S1120 300 1400 350V460H-100Z" fill="#8b3a28"/>
+    <text x="72" y="150" font-size="76" font-weight="700" letter-spacing="-2" fill="url(#word)">Multimodal RAG</text>
+    <text x="75" y="204" font-size="30" font-weight="600" fill="#e8f6f3">Add anything. Ask about all of it.</text>
+    <text x="75" y="242" font-size="20" fill="#a9c9c6">Every answer links to the page, picture, row or second it came from.</text>
+    <g transform="translate(75 286)" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+      <g class="t"><rect width="76" height="76" rx="21" fill="url(#c1)" stroke="#fff" stroke-opacity=".35" stroke-width="1.5"/><path d="M27 18h15l9 9v31H27zM42 18v9h9M33 39h12M33 47h12"/></g>
+      <g transform="translate(94)"><g class="t t2"><rect width="76" height="76" rx="21" fill="url(#c2)" stroke="#fff" stroke-opacity=".35" stroke-width="1.5"/><rect x="19" y="22" width="38" height="32" rx="6"/><circle cx="30" cy="33" r="3.5"/><path d="M20 50l11-9 8 6 8-8 10 9"/></g></g>
+      <g transform="translate(188)"><g class="t t3"><rect width="76" height="76" rx="21" fill="url(#c3)" stroke="#fff" stroke-opacity=".35" stroke-width="1.5"/><rect x="16" y="25" width="30" height="26" rx="6"/><path d="M46 35l13-8v22l-13-8"/></g></g>
+      <g transform="translate(282)"><g class="t t4"><rect width="76" height="76" rx="21" fill="url(#c4)" stroke="#fff" stroke-opacity=".35" stroke-width="1.5"/><path d="M20 34v8M28 27v22M36 20v36M44 29v18M52 24v28M59 34v8"/></g></g>
+      <g transform="translate(376)"><g class="t t5"><rect width="76" height="76" rx="21" fill="url(#c5)" stroke="#fff" stroke-opacity=".35" stroke-width="1.5"/><rect x="18" y="21" width="40" height="34" rx="6"/><path d="M18 33h40M18 44h40M34 21v34"/></g></g>
+    </g>
+    <g transform="translate(800 150)">
+      <rect width="400" height="58" x="0" rx="26" fill="#0b8468" stroke="#fff" stroke-opacity=".4"/>
+      <text x="26" y="37" font-size="20" font-weight="600" fill="#fff">What colour is the emergency lever?</text>
+      <rect y="74" width="330" height="58" rx="26" fill="#06222a" fill-opacity=".72"/>
+      <rect y="74" width="330" height="58" rx="26" fill="url(#glass)" stroke="#fff" stroke-opacity=".35"/>
+      <text x="26" y="111" font-size="20" fill="#fff">The lever is <tspan font-weight="700">green</tspan>.</text>
+      <rect x="205" y="91" width="104" height="25" rx="8" fill="#7fe5c0"/>
+      <text x="216" y="109" font-size="15" font-weight="700" fill="#06382d">video 0:36</text>
+    </g>
+  </g>
+</svg>

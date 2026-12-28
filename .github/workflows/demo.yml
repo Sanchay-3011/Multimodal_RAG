@@ -3,7 +3,6 @@ name: Demo page
 on:
   push:
     branches: [main]
-    paths: ["frontend/**", ".github/workflows/demo.yml"]
   workflow_dispatch:
 
 permissions:

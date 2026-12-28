@@ -68,7 +68,7 @@ Most RAG apps cut everything into chunks and search them. That can't count, sum 
 tables and documents take **separate paths**, and a router picks one or combines them.
 
 ```mermaid
-flowchart LR
+flowchart TB
     Q([Your question]) --> RW[Rewrite with<br/>chat history] --> R{Router}
     R -->|documents| H[Dense + BM25 search] --> F[RRF fusion] --> K[Rerank<br/>30 to 6]
     R -->|tables| C[Find tables<br/>by their card] --> S[Write SQL] --> V[Check SQL] --> D[(DuckDB<br/>read-only)]
